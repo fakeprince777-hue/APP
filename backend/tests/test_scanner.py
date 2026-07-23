@@ -107,6 +107,70 @@ class TestSignalsSource:
         assert "min_candles: int = 15" in src, (
             "signals.py still has min_candles != 15 — speed target not met"
         )
+        # Explicitly confirm the old 25 default is gone.
+        assert "min_candles: int = 25" not in src, (
+            "signals.py still contains legacy min_candles=25"
+        )
+
+
+# ---------- Unit test: SignalEngine.evaluate must not drop 15-24 candle window ----------
+class TestSignalEngine1524Candles:
+    """Regression: with 15-24 candles, evaluate() should NOT return None *because of*
+    the min_candles gate. Previously default was 25 which silently dropped the row."""
+
+    def _make_candles(self, n: int, start_ts: int = 1_700_000_000_000):
+        # Build synthetic OHLCV bars with a mild uptrend so evaluate has data to work on.
+        import random
+        random.seed(42)
+        candles = []
+        price = 1.1000
+        ts = start_ts
+        for i in range(n):
+            o = price
+            c = price + random.uniform(-0.0005, 0.0008)
+            h = max(o, c) + random.uniform(0, 0.0003)
+            l = min(o, c) - random.uniform(0, 0.0003)
+            candles.append({
+                "open": round(o, 5),
+                "high": round(h, 5),
+                "low": round(l, 5),
+                "close": round(c, 5),
+                "volume": 100 + i,
+                "open_time": ts,
+                "close_time": ts + 60_000,
+            })
+            price = c
+            ts += 60_000
+        return candles
+
+    def test_evaluate_returns_signal_for_15_to_24_candles(self):
+        import sys
+        sys.path.insert(0, "/app/backend")
+        from signals import SignalEngine  # noqa
+
+        engine = SignalEngine()
+        for n in (15, 18, 20, 24):
+            candles = self._make_candles(n)
+            sig = engine.evaluate("TEST_OTC", candles)
+            assert sig is not None, (
+                f"SignalEngine.evaluate returned None for {n} candles — "
+                "min_candles gate is still >{n}"
+            )
+            assert sig.tier in ("PREMIUM", "HIGH", "MEDIUM", "REJECT"), sig.tier
+            assert sig.direction in ("UP", "DOWN", "WAIT")
+
+    def test_evaluate_still_rejects_below_15(self):
+        import sys
+        sys.path.insert(0, "/app/backend")
+        from signals import SignalEngine  # noqa
+
+        engine = SignalEngine()
+        for n in (0, 5, 10, 14):
+            candles = self._make_candles(n)
+            sig = engine.evaluate("TEST_OTC", candles)
+            assert sig is None, (
+                f"SignalEngine.evaluate should reject {n} candles (<15) but returned {sig}"
+            )
 
 
 # ---------- WebSocket periodic scanner broadcasts ----------

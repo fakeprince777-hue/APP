@@ -99,7 +99,7 @@ def classify_regime(candles: List[dict], closes: List[float]) -> str:
 class SignalEngine:
     """Evaluate the latest completed candle for a single asset and produce a Signal."""
 
-    def evaluate(self, asset: str, candles: List[dict], min_candles: int = 25) -> Optional[Signal]:
+    def evaluate(self, asset: str, candles: List[dict], min_candles: int = 15) -> Optional[Signal]:
         if len(candles) < min_candles:
             return None
         # Only evaluate on closed candles: caller passes closed-list (last item is the just-closed candle)

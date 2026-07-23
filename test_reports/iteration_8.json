@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 8 regression retest — signals.py::SignalEngine.evaluate min_candles default fix verified. Grep confirms line 102 now reads `min_candles: int = 15` (legacy `=25` fully gone). Added two runtime unit tests that construct synthetic candle lists of length 15/18/20/24 and 0/5/10/14 and call SignalEngine.evaluate directly — the 15-24 window now returns a valid Signal (tier in PREMIUM|HIGH|MEDIUM|REJECT, direction in UP|DOWN|WAIT) instead of None, and <15 still correctly rejects. All 9 backend tests pass (scanner shape, sort, WS broadcast, speed, EMA anchors, min_candles source-level, 15-24 unit test, <15 rejection). Simulator with 8 OTC assets returns >=8 non-WARMUP rows. Iteration 7 minor issue is now RESOLVED.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_scanner.py",
+    "/app/test_reports/pytest/iter8_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "signals.py line 102 correctly defaults min_candles=15 — matches server.py scanner warmup gate; the 10-candle dead-zone from iteration 7 is closed.",
+    "SignalEngine.evaluate happily produces a Signal (tier can be REJECT) from as few as 15 candles; classify_regime returns RANGE_LOW below 30 candles which is the correct fallback (no crash, low confidence).",
+    "server.py::scanner endpoint continues to gate WARMUP at 15 and then delegates to signal_engine.evaluate() with default min_candles=15 — both gates are now aligned.",
+    "No other regressions surfaced: WS scanner frames still broadcast within 8s, row schema intact, sort order stable."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_scanner.py",
+    "/app/test_reports/iteration_8.json"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "not tested (backend-only per request)"},
+  "test_credentials": "none required",
+  "seed_data_creation": "Module fixture restarts simulator with count=8 (POST /api/simulator/stop then /api/simulator/start?count=8) which warms 120 min of synthetic candles across 8 OTC assets.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Fix from iteration 7 confirmed. Simulator remains running with 8 assets. If future changes touch signals.py or server.py::scanner, re-run `pytest /app/backend/tests/test_scanner.py -v`. The unit tests import signals directly via sys.path.insert('/app/backend') so they will catch any silent regression of the min_candles gate without needing the API to be reachable.",
+  "rca_of_the_issue": "Iteration 7 root cause: min_candles gate mismatch between server.py scanner (=15) and signals.py::SignalEngine.evaluate (=25) caused a silent 15-24 candle dead-zone where evaluate() returned None and rows were dropped from /api/scanner. Fix in iteration 8: signals.py line 102 changed to `min_candles: int = 15`. Verified via (a) grep of source, (b) direct unit call to engine.evaluate with 15/18/20/24 candles returning non-None Signals, (c) end-to-end scanner API returning 8 non-WARMUP rows post-warmup."
+}
