@@ -1,0 +1,526 @@
+{
+  "backend": "https://tick-analyzer-2.preview.emergentagent.com",
+  "before_signals": 0,
+  "before_ticks": 0,
+  "bridge_status_after": {
+    "current_asset": "EURUSD_otc",
+    "diag": {
+      "dom_ticks": 2,
+      "parse_fails": 3,
+      "raw": 17,
+      "sockets": 4,
+      "ticks_extracted": 9
+    },
+    "flush_latency_ms": 46,
+    "last_frame_age_ms": 1099,
+    "last_frame_ms": 1784836679020,
+    "mode": "BRIDGE",
+    "session": "qa-bridge-40m",
+    "status": "live",
+    "total_signals": 0,
+    "total_ticks": 123,
+    "ws_url": "wss://po.example/socket.io/?EIO=4&transport=websocket"
+  },
+  "candles_after": {
+    "count": 41,
+    "current": {
+      "close": 1.083251,
+      "close_time": 1784836680000,
+      "high": 1.083251,
+      "low": 1.083251,
+      "ok": false,
+      "open": 1.083251,
+      "open_time": 1784836620000,
+      "ticks": 0,
+      "volume": 0
+    },
+    "first": {
+      "close": 1.08003,
+      "close_time": 1784833620000,
+      "high": 1.08005,
+      "low": 1.08,
+      "ok": true,
+      "open": 1.08,
+      "open_time": 1784833560000,
+      "ticks": 3,
+      "volume": 0
+    },
+    "last": {
+      "close": 1.083251,
+      "close_time": 1784836020000,
+      "high": 1.083271,
+      "low": 1.083221,
+      "ok": true,
+      "open": 1.083221,
+      "open_time": 1784835960000,
+      "ticks": 3,
+      "volume": 0
+    }
+  },
+  "checks": [
+    {
+      "details": {
+        "body": "{\"app\":\"OTC Signal Intelligence\",\"version\":\"1.0.0\",\"status\":\"ok\"}",
+        "status": 200
+      },
+      "name": "health",
+      "passed": true
+    },
+    {
+      "details": {
+        "body": "{\"ok\":true}",
+        "status": 200
+      },
+      "name": "simulator_stop",
+      "passed": true
+    },
+    {
+      "details": {
+        "dom_polling_fallback": true,
+        "prototype_addEventListener_patch": true,
+        "prototype_onmessage_patch": true,
+        "version_1_2": true,
+        "websocket_proxy": true,
+        "worker_override_importScripts": true
+      },
+      "name": "userscript_v1_2_markers",
+      "passed": true
+    },
+    {
+      "details": {
+        "body": "{\"ok\":true}",
+        "status": 200
+      },
+      "name": "debug_endpoint",
+      "passed": true
+    },
+    {
+      "details": {
+        "diag": {
+          "dom_ticks": 2,
+          "parse_fails": 3,
+          "raw": 17,
+          "sockets": 4,
+          "ticks_extracted": 9
+        },
+        "expected": {
+          "dom_ticks": 2,
+          "parse_fails": 3,
+          "raw": 17,
+          "sockets": 4,
+          "ticks_extracted": 9
+        },
+        "heartbeat_status": 200
+      },
+      "name": "heartbeat_diag",
+      "passed": true
+    },
+    {
+      "details": {
+        "body": {
+          "accepted": 123,
+          "latency_ms": 46,
+          "ok": true
+        },
+        "posted_ticks": 123,
+        "status": 200
+      },
+      "name": "frames_post_40m",
+      "passed": true
+    },
+    {
+      "details": {
+        "mode": "BRIDGE",
+        "status": "live",
+        "tick_delta": 123,
+        "total_ticks": 123
+      },
+      "name": "bridge_mode_and_ticks",
+      "passed": true
+    },
+    {
+      "details": {
+        "count": 41,
+        "current_present": true
+      },
+      "name": "candles_built_from_ticks",
+      "passed": true
+    },
+    {
+      "details": {
+        "api_signal_count": 5,
+        "first_signal": {
+          "asset": "EURUSD_otc",
+          "candle_close_time": 1784836440000,
+          "candle_open_time": 1784836380000,
+          "confidence": 65,
+          "current_price": 1.499478,
+          "data_quality": 0,
+          "direction": "WAIT",
+          "entry_price": 1.499478,
+          "entry_time": 1784836440000,
+          "expected_volatility": 0.0989,
+          "expiry_time": 1784836500000,
+          "failed": [
+            "RSI overbought 100",
+            "StochRSI exhausted",
+            "ATR pct low 0.03"
+          ],
+          "generated_at": 1784836440085,
+          "indicators": {
+            "adx": 100.0,
+            "atr14": 0.0989,
+            "atr_pct": 0.03,
+            "bb_width": 0.575882,
+            "bw_pct": 1.0,
+            "ema100": 1.122269,
+            "ema20": 1.254199,
+            "ema50": 1.161707,
+            "macd_hist": 0.045821,
+            "rsi14": 99.87,
+            "supertrend": 1
+          },
+          "passed": [
+            "EMA20>EMA50",
+            "EMA50 slope+",
+            "Supertrend bull",
+            "HMA21<price",
+            "above EMA100",
+            "MACD hist +",
+            "Momentum+",
+            "BW pct=1.00",
+            "Clean wick",
+            "2 closes>EMA20",
+            "Swings clear",
+            "No opposite sweep",
+            "Regime aligned"
+          ],
+          "reason": "RSI overbought 100, StochRSI exhausted, ATR pct low 0.03",
+          "regime": "Trending Bullish",
+          "signal_id": "EURUSD_otc-1784836440000-WAIT-049dd3",
+          "tier": "REJECT"
+        },
+        "signal_delta": 0,
+        "state_total_signals_after": 0,
+        "state_total_signals_before": 0
+      },
+      "name": "signals_after_40m_required_outcome",
+      "passed": false
+    }
+  ],
+  "signal_delta": 0,
+  "signals_after": {
+    "count": 5,
+    "signals": [
+      {
+        "asset": "EURUSD_otc",
+        "candle_close_time": 1784836440000,
+        "candle_open_time": 1784836380000,
+        "confidence": 65,
+        "current_price": 1.499478,
+        "data_quality": 0,
+        "direction": "WAIT",
+        "entry_price": 1.499478,
+        "entry_time": 1784836440000,
+        "expected_volatility": 0.0989,
+        "expiry_time": 1784836500000,
+        "failed": [
+          "RSI overbought 100",
+          "StochRSI exhausted",
+          "ATR pct low 0.03"
+        ],
+        "generated_at": 1784836440085,
+        "indicators": {
+          "adx": 100.0,
+          "atr14": 0.0989,
+          "atr_pct": 0.03,
+          "bb_width": 0.575882,
+          "bw_pct": 1.0,
+          "ema100": 1.122269,
+          "ema20": 1.254199,
+          "ema50": 1.161707,
+          "macd_hist": 0.045821,
+          "rsi14": 99.87,
+          "supertrend": 1
+        },
+        "passed": [
+          "EMA20>EMA50",
+          "EMA50 slope+",
+          "Supertrend bull",
+          "HMA21<price",
+          "above EMA100",
+          "MACD hist +",
+          "Momentum+",
+          "BW pct=1.00",
+          "Clean wick",
+          "2 closes>EMA20",
+          "Swings clear",
+          "No opposite sweep",
+          "Regime aligned"
+        ],
+        "reason": "RSI overbought 100, StochRSI exhausted, ATR pct low 0.03",
+        "regime": "Trending Bullish",
+        "signal_id": "EURUSD_otc-1784836440000-WAIT-049dd3",
+        "tier": "REJECT"
+      },
+      {
+        "asset": "EURUSD_otc",
+        "candle_close_time": 1784836380000,
+        "candle_open_time": 1784836320000,
+        "confidence": 74,
+        "current_price": 1.499478,
+        "data_quality": 0,
+        "direction": "UP",
+        "entry_price": 1.499478,
+        "entry_time": 1784836380000,
+        "expected_volatility": 0.106508,
+        "expiry_time": 1784836440000,
+        "failed": [
+          "RSI overbought 100",
+          "StochRSI exhausted",
+          "ATR pct low 0.05"
+        ],
+        "generated_at": 1784836380024,
+        "indicators": {
+          "adx": 100.0,
+          "atr14": 0.106508,
+          "atr_pct": 0.05,
+          "bb_width": 0.54391,
+          "bw_pct": 1.0,
+          "ema100": 1.114649,
+          "ema20": 1.22838,
+          "ema50": 1.14792,
+          "macd_hist": 0.047794,
+          "rsi14": 99.87,
+          "supertrend": 1
+        },
+        "passed": [
+          "EMA20>EMA50",
+          "EMA50 slope+",
+          "Supertrend bull",
+          "HMA21<price",
+          "above EMA100",
+          "MACD hist rising+",
+          "Momentum+",
+          "BW pct=1.00",
+          "Clean wick",
+          "2 closes>EMA20",
+          "Swings clear",
+          "BOS bull",
+          "No opposite sweep",
+          "Regime aligned"
+        ],
+        "reason": "EMA20>EMA50, EMA50 slope+, Supertrend bull, HMA21<price, above EMA100, MACD hist rising+",
+        "regime": "Trending Bullish",
+        "signal_id": "EURUSD_otc-1784836380000-UP-8e2270",
+        "tier": "MEDIUM"
+      },
+      {
+        "asset": "EURUSD_otc",
+        "candle_close_time": 1784836320000,
+        "candle_open_time": 1784836260000,
+        "confidence": 74,
+        "current_price": 1.499478,
+        "data_quality": 0,
+        "direction": "UP",
+        "entry_price": 1.499478,
+        "entry_time": 1784836320000,
+        "expected_volatility": 0.114701,
+        "expiry_time": 1784836380000,
+        "failed": [
+          "RSI overbought 100",
+          "StochRSI exhausted",
+          "ATR pct low 0.06"
+        ],
+        "generated_at": 1784836321965,
+        "indicators": {
+          "adx": 100.0,
+          "atr14": 0.114701,
+          "atr_pct": 0.06,
+          "bb_width": 0.496442,
+          "bw_pct": 1.0,
+          "ema100": 1.106875,
+          "ema20": 1.199844,
+          "ema50": 1.133571,
+          "macd_hist": 0.046281,
+          "rsi14": 99.87,
+          "supertrend": 1
+        },
+        "passed": [
+          "EMA20>EMA50",
+          "EMA50 slope+",
+          "Supertrend bull",
+          "HMA21<price",
+          "above EMA100",
+          "MACD hist rising+",
+          "Momentum+",
+          "BW pct=1.00",
+          "Clean wick",
+          "2 closes>EMA20",
+          "Swings clear",
+          "BOS bull",
+          "No opposite sweep",
+          "Regime aligned"
+        ],
+        "reason": "EMA20>EMA50, EMA50 slope+, Supertrend bull, HMA21<price, above EMA100, MACD hist rising+",
+        "regime": "Trending Bullish",
+        "signal_id": "EURUSD_otc-1784836320000-UP-60a845",
+        "tier": "MEDIUM"
+      },
+      {
+        "asset": "EURUSD_otc",
+        "candle_close_time": 1784836260000,
+        "candle_open_time": 1784836200000,
+        "confidence": 78,
+        "current_price": 1.499478,
+        "data_quality": 0,
+        "direction": "UP",
+        "entry_price": 1.499478,
+        "entry_time": 1784836260000,
+        "expected_volatility": 0.123524,
+        "expiry_time": 1784836320000,
+        "failed": [
+          "RSI overbought 100",
+          "ATR pct low 0.06"
+        ],
+        "generated_at": 1784836261903,
+        "indicators": {
+          "adx": 100.0,
+          "atr14": 0.123524,
+          "atr_pct": 0.06,
+          "bb_width": 0.426632,
+          "bw_pct": 1.0,
+          "ema100": 1.098943,
+          "ema20": 1.168303,
+          "ema50": 1.118636,
+          "macd_hist": 0.039506,
+          "rsi14": 99.87,
+          "supertrend": 1
+        },
+        "passed": [
+          "EMA20>EMA50",
+          "EMA50 slope+",
+          "Supertrend bull",
+          "HMA21<price",
+          "above EMA100",
+          "MACD hist rising+",
+          "StochRSI bull",
+          "Momentum+",
+          "BW pct=1.00",
+          "Clean wick",
+          "2 closes>EMA20",
+          "Swings clear",
+          "BOS bull",
+          "No opposite sweep",
+          "Regime aligned"
+        ],
+        "reason": "EMA20>EMA50, EMA50 slope+, Supertrend bull, HMA21<price, above EMA100, MACD hist rising+",
+        "regime": "Trending Bullish",
+        "signal_id": "EURUSD_otc-1784836260000-UP-9380c3",
+        "tier": "MEDIUM"
+      },
+      {
+        "asset": "EURUSD_otc",
+        "candle_close_time": 1784836200000,
+        "candle_open_time": 1784836140000,
+        "confidence": 50,
+        "current_price": 1.1004,
+        "data_quality": 0,
+        "direction": "WAIT",
+        "entry_price": 1.1004,
+        "entry_time": 1784836200000,
+        "expected_volatility": 0.073821,
+        "expiry_time": 1784836260000,
+        "failed": [
+          "RSI overbought 94",
+          "MACD hist -",
+          "ATR pct low 0.01",
+          "Range/squeeze regime"
+        ],
+        "generated_at": 1784836201640,
+        "indicators": {
+          "adx": 0,
+          "atr14": 0.073821,
+          "atr_pct": 0.01,
+          "bb_width": 0.035886,
+          "bw_pct": 0.85,
+          "ema100": 1.082953,
+          "ema20": 1.095456,
+          "ema50": 1.087449,
+          "macd_hist": -0.000384,
+          "rsi14": 94.31,
+          "supertrend": 1
+        },
+        "passed": [
+          "EMA20>EMA50",
+          "EMA50 slope+",
+          "Supertrend bull",
+          "above EMA100",
+          "BW pct=0.85",
+          "Clean wick",
+          "2 closes>EMA20",
+          "Swings clear",
+          "No opposite sweep"
+        ],
+        "reason": "RSI overbought 94, MACD hist -, ATR pct low 0.01, Range/squeeze regime",
+        "regime": "Ranging Low Volatility",
+        "signal_id": "EURUSD_otc-1784836200000-WAIT-00bfce",
+        "tier": "REJECT"
+      }
+    ]
+  },
+  "state_after": {
+    "assets_tracked": [
+      "GBPJPY_otc",
+      "EURCAD_otc",
+      "EURUSD_otc"
+    ],
+    "bridge": {
+      "current_asset": "EURUSD_otc",
+      "diag": {
+        "dom_ticks": 2,
+        "parse_fails": 3,
+        "raw": 17,
+        "sockets": 4,
+        "ticks_extracted": 9
+      },
+      "flush_latency_ms": 46,
+      "last_frame_age_ms": 1309,
+      "last_frame_ms": 1784836679020,
+      "mode": "BRIDGE",
+      "session": "qa-bridge-40m",
+      "status": "live",
+      "total_signals": 0,
+      "total_ticks": 123,
+      "ws_url": "wss://po.example/socket.io/?EIO=4&transport=websocket"
+    },
+    "recent_signals": []
+  },
+  "state_before": {
+    "assets_tracked": [
+      "GBPJPY_otc",
+      "EURCAD_otc"
+    ],
+    "bridge": {
+      "current_asset": null,
+      "diag": {
+        "dom_ticks": 0,
+        "parse_fails": 0,
+        "raw": 0,
+        "sockets": 2,
+        "ticks_extracted": 0
+      },
+      "flush_latency_ms": 0,
+      "last_frame_age_ms": -1,
+      "last_frame_ms": 0,
+      "mode": "IDLE",
+      "session": "po-fzg4ji5a",
+      "status": "disconnected",
+      "total_signals": 0,
+      "total_ticks": 0,
+      "ws_url": null
+    },
+    "recent_signals": []
+  },
+  "tick_delta": 123
+}

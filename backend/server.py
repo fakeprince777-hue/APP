@@ -67,6 +67,7 @@ class BridgeState:
         self.mode: str = "IDLE"
         self.last_signals: dict[str, dict] = {}
         self.status = "disconnected"
+        self.diag: dict = {}
 
     def snapshot(self) -> dict:
         now_ms = int(time.time() * 1000)
@@ -88,6 +89,7 @@ class BridgeState:
             "flush_latency_ms": self.last_flush_latency_ms,
             "total_ticks": self.total_ticks,
             "total_signals": self.total_signals,
+            "diag": self.diag,
         }
 
 
@@ -185,6 +187,16 @@ class HeartbeatIn(BaseModel):
     ws_url: Optional[str] = None
     current_asset: Optional[str] = None
     sockets: Optional[int] = 0
+    raw: Optional[int] = 0
+    parse_fails: Optional[int] = 0
+    ticks_extracted: Optional[int] = 0
+    dom_ticks: Optional[int] = 0
+
+
+class DebugSampleIn(BaseModel):
+    session: Optional[str] = None
+    url: Optional[str] = None
+    sample: str
 
 
 @router.get("/")
@@ -244,7 +256,30 @@ async def bridge_heartbeat(payload: HeartbeatIn):
         bridge.ws_url = payload.ws_url
     if payload.current_asset:
         bridge.current_asset = payload.current_asset
+    bridge.diag = {
+        "raw": payload.raw or 0,
+        "parse_fails": payload.parse_fails or 0,
+        "ticks_extracted": payload.ticks_extracted or 0,
+        "dom_ticks": payload.dom_ticks or 0,
+        "sockets": payload.sockets or 0,
+    }
     return {"ok": True, "server_ms": int(time.time() * 1000)}
+
+
+@router.post("/bridge/debug")
+async def bridge_debug(payload: DebugSampleIn):
+    log.info("bridge-debug url=%s sample=%s", payload.url, payload.sample[:200])
+    try:
+        await db.raw_frames.insert_one({
+            "ts": int(time.time() * 1000),
+            "session": payload.session,
+            "ws_url": payload.url,
+            "kind": "debug_sample",
+            "sample": payload.sample[:1000],
+        })
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 @router.get("/candles/{asset}")

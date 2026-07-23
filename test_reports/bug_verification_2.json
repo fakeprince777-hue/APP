@@ -1,0 +1,47 @@
+{
+  "verdict": "not_fixed",
+  "user_reported_bug": "signal nahi dera (bridge/userscript is installed and the OTC SIGNAL BRIDGE overlay appears on pocketoption.com but shows `state ready`, `ws —`, `ticks 0 / 0` and the dashboard shows mode IDLE, status DISCONNECTED — meaning no ticks flow from Pocket Option's WebSocket into the backend, so no real signals get generated).",
+  "summary": "No relevant testing skill found. Focused backend verification shows v1.2 userscript markers, /api/bridge/debug, /api/bridge/heartbeat diag, and /api/bridge/frames tick ingest work. However, after posting 123 synthetic EURUSD_otc ticks spanning 41 one-minute candles, bridge mode became BRIDGE and candles were built, but /api/state bridge.total_signals stayed 0, so the required ~30-35 candle signal outcome is not fixed. Pocket Option WebSocket access was MOCKED by direct POST to /api/bridge/frames as required by the review request.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/bridge/frames -> GET /api/state and GET /api/signals",
+        "issue": "Synthetic userscript frames for 41 minutes of EURUSD_otc history were accepted and built 41 candles, but bridge.total_signals did not increment (0 before, 0 after). Code review confirms signals.py default min_candles was lowered to 30, but SignalEngine.evaluate still returns None until EMA100 exists because it requires v_e100, effectively needing ~100 closed candles before any signal can be generated.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/test_bridge_bug_verification.py",
+    "/app/test_reports/bridge_bug_test_results.json"
+  ],
+  "action_items": [
+    "Update SignalEngine so lowering min_candles to 30 is real end-to-end: do not require EMA100 before emitting at least WAIT/REJECT signals, or adjust long EMA logic for short warmup histories.",
+    "Retest with 35-40 completed EURUSD_otc candles and verify /api/state bridge.total_signals increments and GET /api/signals?asset=EURUSD_otc returns a newly generated valid signal."
+  ],
+  "critical_code_review_comments": [
+    "signals.py line 103 sets min_candles=30, but lines 139-140 return None when v_e100 is None. Since EMA100 is unavailable before 100 candles, the signal engine still does not run after ~30 minutes as requested.",
+    "The v1.2 userscript content includes the requested WebSocket Proxy, prototype addEventListener/onmessage patch, Worker override with importScripts injection, and DOM polling fallback, but real Pocket Option WebSocket interception could not be verified in this environment."
+  ],
+  "updated_files": [
+    "/app/test_reports/test_bridge_bug_verification.py",
+    "/app/test_reports/bridge_bug_test_results.json",
+    "/app/test_reports/bug_verification_2.json",
+    "/app/test_reports/iteration_2.json"
+  ],
+  "success_rate": {
+    "backend": "89% endpoint/check pass (8/9), but critical end-to-end signal generation failed",
+    "frontend": "N/A - backend only"
+  },
+  "seed_data_creation": "Stopped simulator, posted QA heartbeat/debug samples, and posted 123 synthetic EURUSD_otc ticks covering 41 one-minute candles via /api/bridge/frames.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run /app/test_reports/test_bridge_bug_verification.py after the fix. The key failure was signals_after_40m_required_outcome: signal_delta=0 even though bridge mode was BRIDGE, tick_delta=123, and candle count=41. Existing persisted DB signals may appear in GET /api/signals, so use /api/state bridge.total_signals delta for new runtime generation.",
+  "rca_of_the_issue": "Reproduction: POST /api/simulator/stop, POST 40+ minutes of EURUSD_otc ticks to /api/bridge/frames, then check /api/state and /api/signals. The bridge ingest path works, but SignalEngine.evaluate is still gated by EMA100 availability. Therefore lowering min_candles from 60 to 30 is incomplete and signals are not generated after ~30-35 candles."
+}
