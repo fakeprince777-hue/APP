@@ -136,7 +136,7 @@ class SignalEngine:
         v_mom = _last(mom) or 0
         v_stdir = _last(st_dir) or 0
 
-        if None in (v_e20, v_e50, v_e100):
+        if None in (v_e20, v_e50):
             return None
 
         # Regime
@@ -144,8 +144,9 @@ class SignalEngine:
         regime = REGIMES[regime_key]
 
         # Determine tentative direction from trend structure
-        bullish_trend = v_e20 > v_e50 and v_e50 >= (v_e100 or v_e50) and (slope(e20, 6) or 0) > 0
-        bearish_trend = v_e20 < v_e50 and v_e50 <= (v_e100 or v_e50) and (slope(e20, 6) or 0) < 0
+        e100_ref = v_e100 if v_e100 is not None else v_e50
+        bullish_trend = v_e20 > v_e50 and v_e50 >= e100_ref and (slope(e20, 6) or 0) > 0
+        bearish_trend = v_e20 < v_e50 and v_e50 <= e100_ref and (slope(e20, 6) or 0) < 0
 
         direction = "WAIT"
         if bullish_trend and last["close"] > (v_e20 or 0):
@@ -166,6 +167,7 @@ class SignalEngine:
             else: reason.failed.append("Supertrend bear")
             if v_hma is not None and v_hma < last["close"]: trend_score += 4; reason.passed.append("HMA21<price")
             if last["close"] > (v_e100 or last["close"]): trend_score += 4; reason.passed.append("above EMA100")
+            if v_e100 is None: trend_score += 2  # partial credit during warmup
         elif direction == "DOWN":
             if v_e20 < v_e50: trend_score += 8; reason.passed.append("EMA20<EMA50")
             else: reason.failed.append("EMA20>=EMA50")
@@ -174,7 +176,7 @@ class SignalEngine:
             if v_stdir == -1: trend_score += 8; reason.passed.append("Supertrend bear")
             else: reason.failed.append("Supertrend bull")
             if v_hma is not None and v_hma > last["close"]: trend_score += 4; reason.passed.append("HMA21>price")
-            if last["close"] < (v_e100 or last["close"]): trend_score += 4; reason.passed.append("below EMA100")
+            if v_e100 is not None and last["close"] < v_e100: trend_score += 4; reason.passed.append("below EMA100")
 
         # ---------- LAYER 2: MOMENTUM (weight 20) ----------
         mom_score = 0

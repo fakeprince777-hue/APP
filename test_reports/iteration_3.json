@@ -1,0 +1,52 @@
+{
+  "verdict": "not_fixed",
+  "user_reported_bug": "signal nahi dera (bridge/userscript is installed and the OTC SIGNAL BRIDGE overlay appears on pocketoption.com but shows `state ready`, `ws —`, `ticks 0 / 0` and the dashboard shows mode IDLE, status DISCONNECTED — meaning no ticks flow from Pocket Option's WebSocket into the backend, so no real signals get generated).",
+  "summary": "No relevant testing skill found. Focused backend retest stopped the simulator, captured /api/state baseline, posted 123 synthetic EURUSD_otc ticks spanning 41 completed 1m candles via /api/bridge/frames, and verified bridge mode/ticks/candles. Ingest now moves bridge to BRIDGE/live and builds 41 candles, but bridge.total_signals stayed 0 -> 0, so no newly generated signal was produced after the required 35-45 candles. Pocket Option WebSocket access was MOCKED by direct POST to /api/bridge/frames as requested.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/bridge/frames -> GET /api/state and GET /api/signals?asset=EURUSD_otc",
+        "issue": "After 41 completed EURUSD_otc candles were accepted and candle count reached 41, bridge.total_signals did not increment (0 before, 0 after). GET /api/signals returned persisted older DB signals, but no new runtime signal was generated for this retest.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "SignalEngine.evaluate",
+        "issue": "Code review shows EMA100 is no longer required, but signals.py still requires v_e50 at line 139. Because EMA50 is unavailable before 50 candles, the advertised 30-min/35-45-candle warmup still cannot emit signals.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/test_bridge_bug_verification.py",
+    "/app/test_reports/bridge_bug_test_results.json"
+  ],
+  "action_items": [
+    "Make SignalEngine truly evaluate within the required 35-45 closed candles: either remove/soften the EMA50 gate during warmup or raise the stated requirement and tests to 50+ candles.",
+    "Retest by stopping the simulator, posting 35-45 completed EURUSD_otc candles via /api/bridge/frames, and verifying bridge.total_signals increments and /api/signals returns a newly generated valid signal."
+  ],
+  "critical_code_review_comments": [
+    "signals.py line 139 now checks only v_e20 and v_e50, so the previous EMA100 blocker is fixed but an EMA50 blocker remains for the requested 35-45-candle scenario.",
+    "server.py bridge/debug, bridge/heartbeat diag, bridge/status diag, and bridge/frames accepted the QA payloads. bridge_userscript.py serves v1.2 markers: WebSocket Proxy, prototype addEventListener/onmessage patch, Worker override, and DOM polling fallback.",
+    "Real Pocket Option WebSocket interception could not be verified in this environment; that part of the flow was MOCKED with direct backend frame posts."
+  ],
+  "updated_files": [
+    "/app/test_reports/bridge_bug_test_results.json",
+    "/app/test_reports/bug_verification_3.json",
+    "/app/test_reports/iteration_3.json"
+  ],
+  "success_rate": {
+    "backend": "89% checks passed (8/9), but the critical end-to-end signal generation requirement failed",
+    "frontend": "N/A - backend only"
+  },
+  "seed_data_creation": "Stopped simulator, posted QA debug/heartbeat samples, and posted 123 synthetic EURUSD_otc ticks covering 41 completed one-minute candles via /api/bridge/frames.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run /app/test_reports/test_bridge_bug_verification.py again after the fix. Key evidence this run: frames accepted=123, bridge mode=BRIDGE/live, candle count=41, tick_delta=123, but signal_delta=0. No relevant testing skill found.",
+  "rca_of_the_issue": "Reproduction: POST /api/simulator/stop, capture /api/state bridge.total_signals, POST 41 completed minutes of EURUSD_otc ticks to /api/bridge/frames, then compare /api/state and /api/signals. The backend ingests ticks and builds candles, but SignalEngine.evaluate returns None before EMA50 exists, so 35-45 candles still produce no new signals."
+}

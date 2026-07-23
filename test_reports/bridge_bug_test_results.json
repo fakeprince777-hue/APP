@@ -11,9 +11,9 @@
       "sockets": 4,
       "ticks_extracted": 9
     },
-    "flush_latency_ms": 46,
-    "last_frame_age_ms": 1099,
-    "last_frame_ms": 1784836679020,
+    "flush_latency_ms": 41,
+    "last_frame_age_ms": 1123,
+    "last_frame_ms": 1784836885253,
     "mode": "BRIDGE",
     "session": "qa-bridge-40m",
     "status": "live",
@@ -25,34 +25,34 @@
     "count": 41,
     "current": {
       "close": 1.083251,
-      "close_time": 1784836680000,
+      "close_time": 1784836920000,
       "high": 1.083251,
       "low": 1.083251,
       "ok": false,
       "open": 1.083251,
-      "open_time": 1784836620000,
+      "open_time": 1784836860000,
       "ticks": 0,
       "volume": 0
     },
     "first": {
       "close": 1.08003,
-      "close_time": 1784833620000,
+      "close_time": 1784833860000,
       "high": 1.08005,
       "low": 1.08,
       "ok": true,
       "open": 1.08,
-      "open_time": 1784833560000,
+      "open_time": 1784833800000,
       "ticks": 3,
       "volume": 0
     },
     "last": {
       "close": 1.083251,
-      "close_time": 1784836020000,
+      "close_time": 1784836260000,
       "high": 1.083271,
       "low": 1.083221,
       "ok": true,
       "open": 1.083221,
-      "open_time": 1784835960000,
+      "open_time": 1784836200000,
       "ticks": 3,
       "volume": 0
     }
@@ -119,7 +119,7 @@
       "details": {
         "body": {
           "accepted": 123,
-          "latency_ms": 46,
+          "latency_ms": 41,
           "ok": true
         },
         "posted_ticks": 123,
@@ -471,8 +471,6 @@
   },
   "state_after": {
     "assets_tracked": [
-      "GBPJPY_otc",
-      "EURCAD_otc",
       "EURUSD_otc"
     ],
     "bridge": {
@@ -484,9 +482,9 @@
         "sockets": 4,
         "ticks_extracted": 9
       },
-      "flush_latency_ms": 46,
-      "last_frame_age_ms": 1309,
-      "last_frame_ms": 1784836679020,
+      "flush_latency_ms": 41,
+      "last_frame_age_ms": 1321,
+      "last_frame_ms": 1784836885253,
       "mode": "BRIDGE",
       "session": "qa-bridge-40m",
       "status": "live",
@@ -497,10 +495,7 @@
     "recent_signals": []
   },
   "state_before": {
-    "assets_tracked": [
-      "GBPJPY_otc",
-      "EURCAD_otc"
-    ],
+    "assets_tracked": [],
     "bridge": {
       "current_asset": null,
       "diag": {
