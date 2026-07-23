@@ -156,7 +156,11 @@ async def _on_candle_close(symbol: str, candle):
     series = [c.to_dict() for c in candle_engine.get_candles(symbol, count=500, include_current=False)]
     if not series:
         return
-    sig = signal_engine.evaluate(symbol, series)
+    try:
+        sig = signal_engine.evaluate(symbol, series)
+    except Exception as e:
+        log.warning("signal evaluate failed for %s: %s", symbol, e)
+        sig = None
     if sig is None:
         return
     bridge.total_signals += 1
@@ -327,7 +331,57 @@ async def current_signal(asset: str):
     return {"signal": s}
 
 
-@router.get("/state")
+@router.get("/scanner")
+async def scanner():
+    """Rank ALL tracked assets by latest signal quality + freshness.
+
+    Returns a list ordered by tier (PREMIUM > HIGH > MEDIUM > REJECT/WAIT), then confidence, then freshness.
+    """
+    tier_rank = {"PREMIUM": 4, "HIGH": 3, "MEDIUM": 2, "REJECT": 1}
+    rows: list[dict] = []
+    for sym, st in candle_engine.assets.items():
+        closed = [c.to_dict() for c in st.candles]
+        if len(closed) < 15:
+            rows.append({
+                "asset": sym,
+                "direction": "WAIT",
+                "confidence": 0,
+                "tier": "WARMUP",
+                "candles": len(closed),
+                "regime": "—",
+                "reason": f"warmup {len(closed)}/15",
+                "last_price": st.current.close if st.current else (closed[-1]["close"] if closed else None),
+                "generated_at": 0,
+                "entry_time": 0,
+                "expiry_time": 0,
+            })
+            continue
+        sig = signal_engine.evaluate(sym, closed)
+        if sig is None:
+            continue
+        rows.append({
+            "asset": sym,
+            "direction": sig.direction,
+            "confidence": sig.confidence,
+            "tier": sig.tier,
+            "candles": len(closed),
+            "regime": sig.regime,
+            "reason": sig.reason,
+            "last_price": sig.entry_price,
+            "generated_at": sig.generated_at,
+            "entry_time": sig.entry_time,
+            "expiry_time": sig.expiry_time,
+            "signal_id": sig.signal_id,
+        })
+    rows.sort(key=lambda r: (
+        -tier_rank.get(r["tier"], 0),
+        -r["confidence"],
+        -r["generated_at"],
+    ))
+    return {"count": len(rows), "rows": rows}
+
+
+
 async def full_state():
     top = list(bridge.last_signals.values())[-25:]
     return {
@@ -400,14 +454,23 @@ async def ws_endpoint(ws: WebSocket):
 
 
 async def periodic_state():
+    tick = 0
     while True:
         try:
             await asyncio.sleep(2)
+            tick += 1
             now_ms = int(time.time() * 1000)
             closed = candle_engine.close_stale(now_ms)
             for sym, c in closed:
                 await _on_candle_close(sym, c)
             await hub.broadcast({"type": "state", "state": bridge.snapshot()})
+            # Broadcast full scanner ranking every ~4s (every 2nd loop)
+            if tick % 2 == 0:
+                try:
+                    scan = await scanner()
+                    await hub.broadcast({"type": "scanner", "scanner": scan})
+                except Exception as e:
+                    log.warning("scanner broadcast failed: %s", e)
         except Exception as e:
             log.exception("state loop error: %s", e)
 

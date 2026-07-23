@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 7 — multi-asset scanner + speed. Ran pytest for /api/scanner (shape, sort, speed, WS scanner broadcast) and Playwright for dashboard scanner UI. 6/7 backend tests pass; 1 real code gap: /app/backend/signals.py still declares min_candles=25 instead of 15 (spec target for FASTER). All 8 simulated assets render in the scanner sorted correctly with tier + confidence; WebSocket /api/ws broadcasts 'scanner' typed frames within ~6s (verified <8s). Frontend scanner renders 8 rows, all filter buttons visible, bridge indicator shows blue SIMULATED pill, and clicking a scanner row updates the asset selector (confirmed via screenshot — asset header changed to GBP/USD OTC and SignalCard swapped to GBPUSD_otc after clicking scanner-row-GBPUSD_otc).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "signals.py::SignalEngine.evaluate", "issue": "min_candles default is 25, spec requires 15 to make scanner faster; scanner endpoint already uses 15 as warmup threshold, so any asset with 15-24 candles is silently DROPPED from scanner rows (evaluate returns None → continue). In practice simulator warms up 120 candles so signals still fire, but real-time users see a stall gap between candle 15 and 25."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_scanner.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/scanner_dashboard.jpeg"
+  ],
+  "action_items": [
+    "Fix /app/backend/signals.py line 102: change `min_candles: int = 25` to `min_candles: int = 15` to match spec and align with server.py scanner (which already gates warmup at 15). Without this, assets with 15-24 candles are dropped from /api/scanner rows entirely."
+  ],
+  "critical_code_review_comments": [
+    "signals.py `evaluate(...)` still has min_candles=25 default; scanner in server.py filters at 15 then calls evaluate which returns None for candles 15-24, silently removing those assets from scanner rows (they neither appear as WARMUP nor as a signal).",
+    "server.py scanner endpoint: rows.sort key uses -generated_at as final tie-breaker which is correct (freshest first); WebSocket periodic_state broadcasts scanner every 2nd loop (=~4s) as expected.",
+    "Scanner.jsx correctly wires onPick=setAsset and clicks propagate; AssetSelector is a custom Radix-style trigger (not native <select>), so integration tests must read from bridge/signal card, not element.input_value().",
+    "BridgeIndicator.jsx shows SIMULATED in a blue #3B82F6 pill when bridge.mode==='SIMULATED' — matches spec.",
+    "Scanner.jsx polls setInterval(500ms) via useState tick — fine but unnecessary since parent already pushes fresh rows via WS every 4s; cheap re-renders."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_scanner.py",
+    "/app/test_reports/iteration_7.json"
+  ],
+  "success_rate": {"backend": "86% (6/7)", "frontend": "100%"},
+  "test_credentials": "none required",
+  "seed_data_creation": "Restarted simulator with count=8 (POST /api/simulator/stop then /api/simulator/start?count=8) which warms 120 minutes of synthetic 1-min candles for 8 OTC assets.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Simulator is running with 8 assets. Re-run: `pytest /app/backend/tests/test_scanner.py -v`. WS uses wss://<host>/api/ws. If main agent fixes min_candles=15 the test_min_candles_15 will pass and speed target is met. Bridge indicator label lives in [data-testid='bridge-indicator-label'] — read text_content there. Row click side-effect must be verified via SignalCard/header text (asset), not native select value.",
+  "rca_of_the_issue": "Speed requirement was applied at scanner-endpoint level (warmup gate 15) in server.py but was not applied at signal engine level in signals.py (still 25). Result: 10-candle dead-zone where evaluate() returns None and the asset silently disappears from scanner output. Fix is a one-line change: `min_candles: int = 15` in signals.py::SignalEngine.evaluate."
+}

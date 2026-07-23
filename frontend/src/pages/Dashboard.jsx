@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import AssetSelector from "../components/AssetSelector";
 import BridgeIndicator from "../components/BridgeIndicator";
 import CandleChart from "../components/CandleChart";
+import Scanner from "../components/Scanner";
 import SignalCard from "../components/SignalCard";
 import IndicatorsPanel from "../components/IndicatorsPanel";
 import SignalHistory from "../components/SignalHistory";
@@ -20,6 +21,7 @@ export default function Dashboard() {
   const [candles, setCandles] = useState([]);
   const [signals, setSignals] = useState([]);
   const [currentSignal, setCurrentSignal] = useState(null);
+  const [scannerRows, setScannerRows] = useState([]);
   const [state, setState] = useState(null);
   const [tickCount, setTickCount] = useState(0);
   const [candleCountdown, setCandleCountdown] = useState("00:00");
@@ -36,6 +38,7 @@ export default function Dashboard() {
     }).catch(() => toast.error("Failed to load asset catalog"));
     fetchState().then(setState).catch(() => {});
     fetchSignals(null, 25).then(setSignals).catch(() => {});
+    fetch(`${process.env.REACT_APP_BACKEND_URL}/api/scanner`).then(r => r.json()).then(d => setScannerRows(d.rows || [])).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -79,6 +82,8 @@ export default function Dashboard() {
               return [...prev, msg.candle].slice(-500);
             });
           }
+        } else if (msg.type === "scanner") {
+          setScannerRows(msg.scanner?.rows || []);
         } else if (msg.type === "signal") {
           const s = msg.signal;
           setSignals((prev) => [s, ...prev].slice(0, 50));
@@ -195,6 +200,10 @@ export default function Dashboard() {
         <div className="lg:col-span-8">
           <SignalHistory signals={signals.filter((s) => !asset || s.asset === asset).slice(0, 20)} />
         </div>
+      </div>
+
+      <div className="border-t border-white/10">
+        <Scanner rows={scannerRows} currentAsset={asset} onPick={setAsset} />
       </div>
 
       <footer className="px-4 py-3 border-t border-white/10 text-[10px] font-mono text-white/40 flex items-center justify-between">

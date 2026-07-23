@@ -14,7 +14,6 @@ from indicators import (
     supertrend, momentum, adx_like, swing_points, slope, percentile,
 )
 
-
 REGIMES = {
     "TREND_BULL": "Trending Bullish",
     "TREND_BEAR": "Trending Bearish",
@@ -108,7 +107,9 @@ class SignalEngine:
         highs = [c["high"] for c in candles]
         lows = [c["low"] for c in candles]
 
+        e5 = ema(closes, 5)
         e9 = ema(closes, 9)
+        e10 = ema(closes, 10)
         e20 = ema(closes, 20)
         e50 = ema(closes, 50)
         e100 = ema(closes, 100)
@@ -127,7 +128,8 @@ class SignalEngine:
         prev2 = candles[-3] if len(candles) >= 3 else prev
 
         # Latest values
-        v_e9 = _last(e9); v_e20 = _last(e20); v_e50 = _last(e50); v_e100 = _last(e100)
+        v_e5 = _last(e5); v_e9 = _last(e9); v_e10 = _last(e10)
+        v_e20 = _last(e20); v_e50 = _last(e50); v_e100 = _last(e100)
         v_hma = _last(hma21); v_r = _last(r) or 50
         v_macd = _last(macd_line) or 0; v_macd_sig = _last(macd_sig) or 0; v_hist = _last(macd_hist) or 0
         v_srsi_k = _last(srsi_k) or 50; v_srsi_d = _last(srsi_d) or 50
@@ -136,23 +138,24 @@ class SignalEngine:
         v_mom = _last(mom) or 0
         v_stdir = _last(st_dir) or 0
 
-        if None in (v_e9, v_e20):
+        if None in (v_e5, v_e10):
             return None
 
         # Regime
         regime_key = classify_regime(candles, closes)
         regime = REGIMES[regime_key]
 
-        # Primary trend anchors for 1-min OTC: EMA9 vs EMA20. Longer EMAs are bonuses.
-        long_ok_up = (v_e50 is None) or (v_e20 >= v_e50)
-        long_ok_dn = (v_e50 is None) or (v_e20 <= v_e50)
-        bullish_trend = v_e9 > v_e20 and long_ok_up and (slope(e20, 6) or 0) > 0
-        bearish_trend = v_e9 < v_e20 and long_ok_dn and (slope(e20, 6) or 0) < 0
+        # Primary trend anchors for 1-min OTC scalping: EMA5 vs EMA10 (fast).
+        # EMA20/50/100 confirm the higher-timeframe context when available.
+        long_ok_up = (v_e20 is None) or (v_e10 >= v_e20)
+        long_ok_dn = (v_e20 is None) or (v_e10 <= v_e20)
+        bullish_trend = v_e5 > v_e10 and long_ok_up and (slope(e10, 5) or 0) > 0
+        bearish_trend = v_e5 < v_e10 and long_ok_dn and (slope(e10, 5) or 0) < 0
 
         direction = "WAIT"
-        if bullish_trend and last["close"] > (v_e20 or 0):
+        if bullish_trend and last["close"] > (v_e10 or 0):
             direction = "UP"
-        elif bearish_trend and last["close"] < (v_e20 or 0):
+        elif bearish_trend and last["close"] < (v_e10 or 0):
             direction = "DOWN"
 
         reason = SignalReason()
@@ -160,27 +163,27 @@ class SignalEngine:
         # ---------- LAYER 1: TREND ALIGNMENT (weight 30) ----------
         trend_score = 0
         if direction == "UP":
-            if v_e9 > v_e20: trend_score += 8; reason.passed.append("EMA9>EMA20")
-            else: reason.failed.append("EMA9<=EMA20")
-            if (slope(e20, 8) or 0) > 0: trend_score += 6; reason.passed.append("EMA20 slope+")
-            else: reason.failed.append("EMA20 slope flat/down")
+            if v_e5 > v_e10: trend_score += 8; reason.passed.append("EMA5>EMA10")
+            else: reason.failed.append("EMA5<=EMA10")
+            if (slope(e10, 5) or 0) > 0: trend_score += 6; reason.passed.append("EMA10 slope+")
+            else: reason.failed.append("EMA10 slope flat/down")
             if v_stdir == 1: trend_score += 8; reason.passed.append("Supertrend bull")
             else: reason.failed.append("Supertrend bear")
             if v_hma is not None and v_hma < last["close"]: trend_score += 4; reason.passed.append("HMA21<price")
-            if v_e50 is not None and v_e20 > v_e50: trend_score += 2; reason.passed.append("EMA20>EMA50")
-            if v_e100 is not None and last["close"] > v_e100: trend_score += 2; reason.passed.append("above EMA100")
-            if v_e50 is None: trend_score += 2  # warmup credit
+            if v_e20 is not None and v_e10 > v_e20: trend_score += 2; reason.passed.append("EMA10>EMA20")
+            if v_e50 is not None and v_e20 is not None and v_e20 > v_e50: trend_score += 2; reason.passed.append("EMA20>EMA50")
+            if v_e20 is None: trend_score += 2  # warmup credit
         elif direction == "DOWN":
-            if v_e9 < v_e20: trend_score += 8; reason.passed.append("EMA9<EMA20")
-            else: reason.failed.append("EMA9>=EMA20")
-            if (slope(e20, 8) or 0) < 0: trend_score += 6; reason.passed.append("EMA20 slope-")
-            else: reason.failed.append("EMA20 slope flat/up")
+            if v_e5 < v_e10: trend_score += 8; reason.passed.append("EMA5<EMA10")
+            else: reason.failed.append("EMA5>=EMA10")
+            if (slope(e10, 5) or 0) < 0: trend_score += 6; reason.passed.append("EMA10 slope-")
+            else: reason.failed.append("EMA10 slope flat/up")
             if v_stdir == -1: trend_score += 8; reason.passed.append("Supertrend bear")
             else: reason.failed.append("Supertrend bull")
             if v_hma is not None and v_hma > last["close"]: trend_score += 4; reason.passed.append("HMA21>price")
-            if v_e50 is not None and v_e20 < v_e50: trend_score += 2; reason.passed.append("EMA20<EMA50")
-            if v_e100 is not None and last["close"] < v_e100: trend_score += 2; reason.passed.append("below EMA100")
-            if v_e50 is None: trend_score += 2  # warmup credit
+            if v_e20 is not None and v_e10 < v_e20: trend_score += 2; reason.passed.append("EMA10<EMA20")
+            if v_e50 is not None and v_e20 is not None and v_e20 < v_e50: trend_score += 2; reason.passed.append("EMA20<EMA50")
+            if v_e20 is None: trend_score += 2  # warmup credit
 
         # ---------- LAYER 2: MOMENTUM (weight 20) ----------
         mom_score = 0
@@ -345,7 +348,8 @@ class SignalEngine:
             reason=summary,
             data_quality=int(integrity * 10),
             indicators={
-                "ema9": round(v_e9 or 0, 6),
+                "ema5": round(v_e5 or 0, 6),
+                "ema10": round(v_e10 or 0, 6),
                 "ema20": round(v_e20 or 0, 6),
                 "ema50": round(v_e50 or 0, 6),
                 "ema100": round(v_e100 or 0, 6),
