@@ -1,0 +1,37 @@
+{
+  "summary": "Full backend API test coverage for OTC Signal Intelligence platform. All 12 pytest cases passed against the public preview URL, covering health, asset catalog (129 OTC assets across forex/crypto/commodity/stock/index), bridge status/userscript/frames/heartbeat, simulator start+warmup+stop, candles, signals shape validation, CSV export, and WebSocket hello+periodic frames.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/simulator/stop", "issue": "Sets bridge.mode='IDLE' but leaves stale total_ticks/total_signals counters — cosmetic, not blocking."},
+      {"endpoint": "/api/bridge/frames", "issue": "Accepts ticks with any ts/price but does not validate they are numeric-plausible (e.g., negative prices); relies on Pydantic types only. Consider server-side sanity guards."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py mixes routing, state, WS hub, pipeline handlers, DB persistence and simulator lifecycle in a single 388-line module — consider splitting into routes/bridge/pipeline modules as it grows.",
+    "BridgeState.mode is toggled to 'BRIDGE' on every POST /api/bridge/frames, even if the caller is the internal simulator loop pushing through /api/bridge/frames from a test. That is fine today but could mask a broken userscript (mode flips to BRIDGE regardless of source).",
+    "POST /api/simulator/start uses a module-level _sim global; concurrent start calls could race. A lock would be safer.",
+    "/api/ws relies on 15s receive_text timeout to send periodic state; clients that never send text will still work but silent errors on send are swallowed. Consider explicit ping/pong.",
+    "MongoDB _id is correctly excluded via projection ({'_id': 0}) in candles/signals endpoints — good.",
+    "Env vars sourced correctly (MONGO_URL, DB_NAME, PUBLIC_BACKEND_URL, CORS_ORIGINS); no hardcoded URLs found."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/conftest.py",
+    "/app/backend/tests/__init__.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "N/A (skipped per request)"},
+  "test_credentials": "N/A — project has no authentication",
+  "seed_data_creation": "Tests trigger POST /api/simulator/start?count=8 which internally warms up 120 minutes of synthetic candles across 8 OTC assets and starts a live tick loop. TestSimulatorStop stops it at the end.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend is fully green. Test file at /app/backend/tests/backend_test.py runs under pytest-xdist (2 workers, loadscope) and finishes in ~7s. If re-running, note the autouse session fixture starts the simulator on each worker — the pipeline is designed to be idempotent so this is fine. Signals require ~60 candles minimum; warmup(minutes=120) inside sim_start seeds enough history for signals to appear within 2-3s.",
+  "rca of the issue": "No issues to RCA — all covered endpoints (health, /assets, /bridge/status, /bridge/userscript.user.js, /bridge/frames, /bridge/heartbeat, /candles/{asset}, /signals, /export/csv/{asset}, /simulator/start, /simulator/stop, /api/ws) behaved per spec."
+}
