@@ -1,0 +1,97 @@
+{
+  "project_context": {
+    "name": "OTC Signal Intelligence Platform",
+    "type": "Dashboard / Trading Terminal",
+    "target_audience": "Professional operators, institutional OTC traders",
+    "emotional_tone": "Authority, Precision, Tactical Minimalism, Truth",
+    "theme": "dark"
+  },
+  "typography": {
+    "headings_font": "IBM Plex Sans, sans-serif",
+    "body_font": "IBM Plex Sans, sans-serif",
+    "mono_font": "JetBrains Mono, monospace",
+    "rules": [
+      "CRITICAL: Use Monospace (JetBrains Mono) for all numerical data, tickers, timers, prices, and stats to ensure tabular alignment.",
+      "Headings (Size > 24px) MUST use tight letter spacing: `tracking-tight`.",
+      "Overlines / Labels MUST be Uppercase + Tiny + Wide Spacing (`text-xs uppercase tracking-[0.2em]`).",
+      "Do NOT use Inter for primary headings."
+    ]
+  },
+  "colors": {
+    "archetype": "Swiss & High-Contrast (Archetype 4) merged with Tactical Pro (Archetype 2)",
+    "palette": {
+      "background": "#0A0A0A",
+      "surface": "#111111",
+      "foreground": "#FFFFFF",
+      "muted": "#888888",
+      "border": "rgba(255, 255, 255, 0.12)",
+      "primary": "#FFFFFF",
+      "signals": {
+        "up": "#10B981",
+        "down": "#EF4444",
+        "wait": "#F59E0B"
+      },
+      "confidence": {
+        "premium": "#8B5CF6",
+        "high": "#3B82F6",
+        "medium": "#F59E0B",
+        "reject": "#6B7280"
+      },
+      "warning": "#F59E0B"
+    },
+    "rules": [
+      "Color is Function Only: 95% of the UI must be monochrome (Obsidian/White). Color exists exclusively to guide action or indicate signal status.",
+      "No full-screen or button gradients. Flat, matte finish.",
+      "Tint neutral greys slightly with blue (cool) to make them feel alive.",
+      "Ensure text against colored badges meets APCA / 4.5:1 ratio."
+    ]
+  },
+  "layouts": {
+    "grid_system": "High Density Dashboard Protocol",
+    "structure": "grid-cols-1 md:grid-cols-4 lg:grid-cols-12",
+    "spacing": "Tight gaps (`gap-2` to `gap-4`). Every pixel must be utilized.",
+    "surfaces": "Grid Borders (The 'Technical' Look). Expose the skeleton. Container uses `border-collapse` style. Items use `border-r border-b border-white/10`. Zero soft shadows."
+  },
+  "components": {
+    "cards": "Go cardless. Use rectangular, dense styles with crisp edges (`rounded-none` or max `rounded-sm` 4px). 1px solid borders.",
+    "signal_card": "Hero widget. High contrast, large Mono font for entry/expiry countdown and prices. Flash border on new signal.",
+    "chart": "Use Shadcn charts or Recharts. 100% width/height of container. High-density data points.",
+    "asset_selector": "Shadcn Command/Combobox with search. Full width within its grid cell.",
+    "history_table": "Dense Shadcn Table. No padding between rows (`py-1`), 1px borders.",
+    "badges": "Square corners. Solid colors for PREMIUM/HIGH/MEDIUM, outline for REJECT.",
+    "disclaimer": "Prominent SIGNAL-ONLY banner fixed at top. Black background, yellow mono text, `border-b border-warning`."
+  },
+  "motion": {
+    "interactions": "Minimalist micro-interactions. 1px border highlights on hover.",
+    "updates": "Subtle background flash (green/red) on tick/price updates using framer-motion.",
+    "rules": "Disable/reduce animations for users who prefer reduced motion. Do not use universal `transition: all`."
+  },
+  "visual_enhancers": {
+    "icons": "Use `@phosphor-icons/react` for tactical, crisp clarity (Regular weight).",
+    "effects": "Subtle noise texture overlay on main background to kill digital flatness. Keep charts un-textured."
+  },
+  "accessibility": {
+    "contrast": "Strict APCA compliance. Never use gray-on-gray.",
+    "testing": "CRITICAL: All interactive and key informational elements MUST include a `data-testid` attribute (e.g., `data-testid='start-bridge-button'`)."
+  },
+  "3d_libraries": {
+    "usage": "Not recommended for this specific dense trading terminal unless building a global network view. Stick to 2D high-performance canvas (Recharts/Visx) for metrics."
+  },
+  "instructions_to_main_agent": [
+    "1. Start by implementing the global dark theme and grid skeleton in Tailwind.",
+    "2. Build the top navigation: Logo, Asset Search (Command), WS Status, Latency, and the fixed SIGNAL-ONLY banner.",
+    "3. Implement the main layout: Chart area taking center-left (col-span-8), Signal Intelligence and Regime to the right (col-span-4).",
+    "4. Use Recharts for the 1m candlestick/EMA chart mockups.",
+    "5. Build the bridge userscript install page as a separate route or a sleek modal.",
+    "6. Ensure all numerical data uses a monospace font (JetBrains Mono)."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "DO NOT apply universal transitions (e.g., `transition: all`). Add transitions for specific interactive elements only.",
+    "DO NOT center align the app container. Respect optical left alignment.",
+    "NEVER use fully transparent backgrounds for overlays, dropdowns, or modals. Use solid `#111111` + `border` + `shadow-2xl`.",
+    "Avoid 'AI slop' aesthetics (generic gradients, rounded bloated cards). Keep it surgical, tactical, and dense.",
+    "Use pre-existing components from `src/components/ui` but strip their Vercel-look borders/radii to match the tactical theme.",
+    "All interactive elements (buttons, selectors, toggles) MUST have `data-testid`.",
+    "Use `sonner` for toast notifications (alerts, anomaly feeds)."
+  ]
+}
