@@ -1,0 +1,39 @@
+{
+  "verdict": "fixed",
+  "user_reported_bug": "Still no signals appear on the dashboard even though the OTC Signal Bridge overlay is running on pocketoption.com. Overlay shows: v1.2 header (user is stuck on old version), state=dom-scrape, sockets=11 · 594 raw msg, ws=—, asset=AUDCHF_otc, ticks=0 ws / 2 dom, sent=2, lat=341 ms. Console has repeating `Uncaught TypeError: Cannot read properties of undefined (reading 'slice')` at ingestPayload line 174 (v1.2 bug, already fixed in v1.3+ but user hasn't updated). Also user asks 'HOW TO KNOW IT IS CONNECTED' — the dashboard needs a clear, obvious indicator so anyone can tell whether the bridge is delivering ticks or not.",
+  "summary": "No relevant testing skill found. Focused verification passed: served userscript is v1.3.1 with crash/parser/DOM polling fixes, bridge frames endpoint accepts mixed batches and generated signals from 42 minutes of EURUSD_otc ticks, and the dashboard displays a prominent bridge indicator that switches to BRIDGE LIVE after fresh ticks. Pocket Option WebSocket was MOCKED via direct POST to /api/bridge/frames per environment constraints.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/tests/test_otc_bridge_bug_verification.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "GET /api/bridge/userscript.user.js returned // @version 1.3.1 and overlay header OTC SIGNAL BRIDGE v1.3.1.",
+    "Userscript contains sanitizeTicks, bruteExtract, setError, Engine.IO v4 comment, regex /^\\d+(?:\\/[^,]*,)?/, and no raw debugSample(url, text.slice(0, 400)) call.",
+    "DOM 400ms polling block no longer contains the unchanged price/asset return guard and pushes state.buffer every valid poll.",
+    "POST /api/bridge/frames accepted 126 valid ticks, rejected 24 invalid ticks, moved bridge status to live, and total_signals increased from 0 to 17.",
+    "BridgeIndicator.jsx exists, is imported/rendered in Dashboard.jsx, and Playwright confirmed data-testid=bridge-indicator visible plus BRIDGE LIVE after fresh ticks. Pocket Option WebSocket was MOCKED, not tested against the real site."
+  ],
+  "updated_files": [
+    "/app/tests/test_otc_bridge_bug_verification.py",
+    "/app/test_reports/bug_verification_6.json",
+    "/app/test_reports/iteration_6.json"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "100%"
+  },
+  "seed_data_creation": "Created bridge test data by posting 126 valid EURUSD_otc ticks spanning 42 future 1-minute candles plus invalid rejects through /api/bridge/frames; this generated 17 signals in the in-memory bridge state. Pocket Option source was MOCKED.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend URL used: https://tick-analyzer-2.preview.emergentagent.com from /app/frontend/.env. Test script can be rerun with python /app/tests/test_otc_bridge_bug_verification.py. Existing state may already include generated candles/signals, but the script advances timestamps beyond the current candle to avoid duplicate tick suppression.",
+  "rca_of_the_issue": "Original symptom was consistent with stale v1.2 userscript plus Engine.IO v4 frames not being parsed. Verification confirms the served script now forces Tampermonkey update via v1.3.1, safely samples debug payloads without undefined .slice crashes, strips single-digit EIO v4 prefixes before JSON parsing, always emits DOM fallback ticks every 400ms when valid, and the dashboard has an obvious live/stalled/disconnected bridge indicator. Real Pocket Option WebSocket connectivity was not reachable from this environment and was MOCKED by direct API posts."
+}

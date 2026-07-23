@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AssetSelector from "../components/AssetSelector";
+import BridgeIndicator from "../components/BridgeIndicator";
 import CandleChart from "../components/CandleChart";
 import SignalCard from "../components/SignalCard";
 import IndicatorsPanel from "../components/IndicatorsPanel";
@@ -150,6 +151,7 @@ export default function Dashboard() {
       />
 
       <div className="px-4 pt-3 pb-2 flex items-center gap-3 flex-wrap">
+        <BridgeIndicator state={state} tickCount={tickCount} />
         <AssetSelector assets={assets} value={asset} onChange={setAsset} />
         <div className="border border-white/10 px-3 py-1.5 font-mono text-[11px]">
           <span className="text-white/40 text-[9px] uppercase tracking-[0.2em] mr-2">Price</span>

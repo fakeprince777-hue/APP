@@ -15,7 +15,7 @@ def build_userscript(backend_url: str) -> str:
     return """// ==UserScript==
 // @name         OTC Signal Intelligence Bridge
 // @namespace    otc-signal-intel
-// @version      1.3.0
+// @version      1.3.1
 // @description  Hooks Pocket Option WebSocket + Worker + DOM and streams ticks to the OTC Signal Intelligence backend (SIGNAL-ONLY)
 // @match        *://pocketoption.com/*
 // @match        *://*.pocketoption.com/*
@@ -69,7 +69,7 @@ def build_userscript(backend_url: str) -> str:
       'user-select:none','cursor:move'
     ].join(';');
     el.innerHTML = `
-      <div style="font-weight:700;letter-spacing:.2em;font-size:10px;color:#F59E0B;margin-bottom:6px">OTC SIGNAL BRIDGE v1.3</div>
+      <div style="font-weight:700;letter-spacing:.2em;font-size:10px;color:#F59E0B;margin-bottom:6px">OTC SIGNAL BRIDGE v1.3.1</div>
       <div>state    <span id="otcb-state" style="color:#F59E0B">boot</span></div>
       <div>sockets  <span id="otcb-socks">0</span> · <span id="otcb-raw">0</span> msg</div>
       <div>ws       <span id="otcb-ws">—</span></div>
@@ -117,13 +117,19 @@ def build_userscript(backend_url: str) -> str:
 
   // ---------- Text frame parsers ----------
   function parseSocketIO(text) {
-    if (typeof text !== 'string' || text.length < 3) return null;
+    if (typeof text !== 'string' || text.length < 2) return null;
     const code = text.charCodeAt(0);
     if (code < 48 || code > 57) return null;
-    const m = text.match(/^\\d+(?:\\/[^,]+,)?/);
-    if (!m) return null;
-    const payload = text.slice(m[0].length);
-    if (!payload || payload[0] !== '[') return null;
+    // Engine.IO v4: `4[...]` (opcode 4 = MESSAGE) or with namespace `4/name,[...]`
+    // Socket.IO layered: `42[...]` (2 = EVENT), `42/name,[...]`
+    // Try in order: strip 1 digit, then 2 digits, then '\d+/name,'
+    let payload = null;
+    let m = text.match(/^\\d+(?:\\/[^,]*,)?/);
+    if (m) {
+      const rest = text.slice(m[0].length);
+      if (rest && (rest[0] === '[' || rest[0] === '{')) payload = rest;
+    }
+    if (!payload) return null;
     try { return JSON.parse(payload); } catch (_) { return null; }
   }
 
@@ -355,14 +361,20 @@ def build_userscript(backend_url: str) -> str:
       if (state.ticksExtracted > 0 && Date.now() - state.lastFrameMs < 4000) return;
       const { asset, price } = readDomPriceAndAsset();
       if (!asset || !isFinite(price)) return;
-      if (state.lastDomPrice === price && state.lastDomAsset === asset) return;
-      state.lastDomPrice = price;
-      state.lastDomAsset = asset;
+      // Always push — do NOT skip when unchanged. Candle engine dedupes by ts+price.
+      // Sampling this often (every 400ms) gives ~150 ticks/min per asset which is
+      // enough to build reliable 1-minute candles even without WS decoding.
       state.currentAsset = asset;
+      if (state.lastDomPrice !== price || state.lastDomAsset !== asset) {
+        state.lastDomPrice = price;
+        state.lastDomAsset = asset;
+      }
       state.domTicks++;
       setEl('otcb-dom', String(state.domTicks));
       setEl('otcb-asset', asset);
-      setEl('otcb-state', 'dom-scrape'); setColor('otcb-state', '#3B82F6');
+      if (state.ticksExtracted === 0) {
+        setEl('otcb-state', 'dom-scrape'); setColor('otcb-state', '#3B82F6');
+      }
       state.buffer.push({ asset, ts: Date.now(), price });
     } catch (e) { log('dom poll crash', e && e.message); }
   }, 400);
