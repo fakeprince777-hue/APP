@@ -100,7 +100,7 @@ def classify_regime(candles: List[dict], closes: List[float]) -> str:
 class SignalEngine:
     """Evaluate the latest completed candle for a single asset and produce a Signal."""
 
-    def evaluate(self, asset: str, candles: List[dict], min_candles: int = 30) -> Optional[Signal]:
+    def evaluate(self, asset: str, candles: List[dict], min_candles: int = 25) -> Optional[Signal]:
         if len(candles) < min_candles:
             return None
         # Only evaluate on closed candles: caller passes closed-list (last item is the just-closed candle)
@@ -136,17 +136,18 @@ class SignalEngine:
         v_mom = _last(mom) or 0
         v_stdir = _last(st_dir) or 0
 
-        if None in (v_e20, v_e50):
+        if None in (v_e9, v_e20):
             return None
 
         # Regime
         regime_key = classify_regime(candles, closes)
         regime = REGIMES[regime_key]
 
-        # Determine tentative direction from trend structure
-        e100_ref = v_e100 if v_e100 is not None else v_e50
-        bullish_trend = v_e20 > v_e50 and v_e50 >= e100_ref and (slope(e20, 6) or 0) > 0
-        bearish_trend = v_e20 < v_e50 and v_e50 <= e100_ref and (slope(e20, 6) or 0) < 0
+        # Primary trend anchors for 1-min OTC: EMA9 vs EMA20. Longer EMAs are bonuses.
+        long_ok_up = (v_e50 is None) or (v_e20 >= v_e50)
+        long_ok_dn = (v_e50 is None) or (v_e20 <= v_e50)
+        bullish_trend = v_e9 > v_e20 and long_ok_up and (slope(e20, 6) or 0) > 0
+        bearish_trend = v_e9 < v_e20 and long_ok_dn and (slope(e20, 6) or 0) < 0
 
         direction = "WAIT"
         if bullish_trend and last["close"] > (v_e20 or 0):
@@ -159,24 +160,27 @@ class SignalEngine:
         # ---------- LAYER 1: TREND ALIGNMENT (weight 30) ----------
         trend_score = 0
         if direction == "UP":
-            if v_e20 > v_e50: trend_score += 8; reason.passed.append("EMA20>EMA50")
-            else: reason.failed.append("EMA20<=EMA50")
-            if (slope(e50, 8) or 0) > 0: trend_score += 6; reason.passed.append("EMA50 slope+")
-            else: reason.failed.append("EMA50 slope flat/down")
+            if v_e9 > v_e20: trend_score += 8; reason.passed.append("EMA9>EMA20")
+            else: reason.failed.append("EMA9<=EMA20")
+            if (slope(e20, 8) or 0) > 0: trend_score += 6; reason.passed.append("EMA20 slope+")
+            else: reason.failed.append("EMA20 slope flat/down")
             if v_stdir == 1: trend_score += 8; reason.passed.append("Supertrend bull")
             else: reason.failed.append("Supertrend bear")
             if v_hma is not None and v_hma < last["close"]: trend_score += 4; reason.passed.append("HMA21<price")
-            if last["close"] > (v_e100 or last["close"]): trend_score += 4; reason.passed.append("above EMA100")
-            if v_e100 is None: trend_score += 2  # partial credit during warmup
+            if v_e50 is not None and v_e20 > v_e50: trend_score += 2; reason.passed.append("EMA20>EMA50")
+            if v_e100 is not None and last["close"] > v_e100: trend_score += 2; reason.passed.append("above EMA100")
+            if v_e50 is None: trend_score += 2  # warmup credit
         elif direction == "DOWN":
-            if v_e20 < v_e50: trend_score += 8; reason.passed.append("EMA20<EMA50")
-            else: reason.failed.append("EMA20>=EMA50")
-            if (slope(e50, 8) or 0) < 0: trend_score += 6; reason.passed.append("EMA50 slope-")
-            else: reason.failed.append("EMA50 slope flat/up")
+            if v_e9 < v_e20: trend_score += 8; reason.passed.append("EMA9<EMA20")
+            else: reason.failed.append("EMA9>=EMA20")
+            if (slope(e20, 8) or 0) < 0: trend_score += 6; reason.passed.append("EMA20 slope-")
+            else: reason.failed.append("EMA20 slope flat/up")
             if v_stdir == -1: trend_score += 8; reason.passed.append("Supertrend bear")
             else: reason.failed.append("Supertrend bull")
             if v_hma is not None and v_hma > last["close"]: trend_score += 4; reason.passed.append("HMA21>price")
-            if v_e100 is not None and last["close"] < v_e100: trend_score += 4; reason.passed.append("below EMA100")
+            if v_e50 is not None and v_e20 < v_e50: trend_score += 2; reason.passed.append("EMA20<EMA50")
+            if v_e100 is not None and last["close"] < v_e100: trend_score += 2; reason.passed.append("below EMA100")
+            if v_e50 is None: trend_score += 2  # warmup credit
 
         # ---------- LAYER 2: MOMENTUM (weight 20) ----------
         mom_score = 0
@@ -341,8 +345,9 @@ class SignalEngine:
             reason=summary,
             data_quality=int(integrity * 10),
             indicators={
-                "ema20": round(v_e20, 6),
-                "ema50": round(v_e50, 6),
+                "ema9": round(v_e9 or 0, 6),
+                "ema20": round(v_e20 or 0, 6),
+                "ema50": round(v_e50 or 0, 6),
                 "ema100": round(v_e100 or 0, 6),
                 "rsi14": round(v_r, 2),
                 "macd_hist": round(v_hist, 6),
