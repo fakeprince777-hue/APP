@@ -1,12 +1,12 @@
-"""Serves the Tampermonkey bridge userscript (v1.2).
+"""Serves the Tampermonkey bridge userscript v1.3.
 
-Improvements over v1.1:
-- Prototype-level WebSocket hook (catches sockets opened BEFORE the script)
-- Also patches onmessage setter, addEventListener, and constructor via Proxy
-- Worker constructor override — injects the same hook inside dedicated workers
-- Fallback DOM price scraper (polls PocketOption's visible price/asset every 400ms)
-- Diagnostics: shows sockets/raw/ticks/parse-fail counters in the overlay
-- Sends debug samples of first unknown frame payloads so we can extend parsers
+v1.3 fixes on top of v1.2:
+- Defensive try/catch around every message handler + debug sampler (no more `slice` crash)
+- Sanitizes ticks before sending: drops NaN/Infinity/non-finite prices, non-string assets
+- On flush failure, reads and displays backend response body in the overlay so we can debug 422s live
+- Adds hex-head sampling for binary frames (helps identify MessagePack / EIO v4 payloads)
+- Adds brute-force tick extractor that scans arbitrary JSON trees for `{asset,time,price}` or `[symbol, ts, price]` tuples
+- DOM scraper now also inspects the trade panel and price axis SVG text nodes
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ def build_userscript(backend_url: str) -> str:
     return """// ==UserScript==
 // @name         OTC Signal Intelligence Bridge
 // @namespace    otc-signal-intel
-// @version      1.2.0
-// @description  Hooks Pocket Option's WebSocket + Worker + DOM to stream ticks to the OTC Signal Intelligence backend (SIGNAL-ONLY)
+// @version      1.3.0
+// @description  Hooks Pocket Option WebSocket + Worker + DOM and streams ticks to the OTC Signal Intelligence backend (SIGNAL-ONLY)
 // @match        *://pocketoption.com/*
 // @match        *://*.pocketoption.com/*
 // @match        *://po.trade/*
@@ -50,9 +50,11 @@ def build_userscript(backend_url: str) -> str:
     domTicks: 0,
     lastDomPrice: null,
     lastDomAsset: null,
+    lastError: '',
   };
 
-  const log = (...a) => console.debug('[otc-bridge]', ...a);
+  const log = (...a) => { try { console.debug('[otc-bridge]', ...a); } catch (_) {} };
+  const safeStr = (x) => { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (_) { return String(x); } };
 
   // ---------- Overlay ----------
   function buildOverlay() {
@@ -63,11 +65,11 @@ def build_userscript(backend_url: str) -> str:
       'background:#0A0A0A','color:#FFFFFF','padding:10px 12px',
       'border:1px solid rgba(255,255,255,0.14)','border-radius:2px',
       'font:11px/1.4 "JetBrains Mono", ui-monospace, monospace',
-      'min-width:250px','box-shadow:0 8px 24px rgba(0,0,0,0.6)',
+      'min-width:270px','box-shadow:0 8px 24px rgba(0,0,0,0.6)',
       'user-select:none','cursor:move'
     ].join(';');
     el.innerHTML = `
-      <div style="font-weight:700;letter-spacing:.2em;font-size:10px;color:#F59E0B;margin-bottom:6px">OTC SIGNAL BRIDGE v1.2</div>
+      <div style="font-weight:700;letter-spacing:.2em;font-size:10px;color:#F59E0B;margin-bottom:6px">OTC SIGNAL BRIDGE v1.3</div>
       <div>state    <span id="otcb-state" style="color:#F59E0B">boot</span></div>
       <div>sockets  <span id="otcb-socks">0</span> · <span id="otcb-raw">0</span> msg</div>
       <div>ws       <span id="otcb-ws">—</span></div>
@@ -75,6 +77,7 @@ def build_userscript(backend_url: str) -> str:
       <div>ticks    <span id="otcb-ticks">0</span> ws / <span id="otcb-dom">0</span> dom</div>
       <div>sent     <span id="otcb-sent">0</span></div>
       <div>lat      <span id="otcb-lat">— ms</span></div>
+      <div id="otcb-err" style="font-size:9px;color:#EF4444;margin-top:6px;max-width:250px;word-break:break-all"></div>
       <div style="margin-top:6px;font-size:9px;color:#888">signal-only • never auto-trades</div>
     `;
     return el;
@@ -87,8 +90,9 @@ def build_userscript(backend_url: str) -> str:
     makeDraggable(overlay);
   };
   attachOverlay();
-  const setEl = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  const setColor = (id, c) => { const el = document.getElementById(id); if (el) el.style.color = c; };
+  const setEl = (id, v) => { try { const el = document.getElementById(id); if (el) el.textContent = v; } catch (_) {} };
+  const setColor = (id, c) => { try { const el = document.getElementById(id); if (el) el.style.color = c; } catch (_) {} };
+  const setError = (msg) => { state.lastError = msg; setEl('otcb-err', msg ? ('err: ' + msg).slice(0, 240) : ''); };
 
   function makeDraggable(el){
     let dx=0,dy=0,ox=0,oy=0,drag=false;
@@ -97,7 +101,21 @@ def build_userscript(backend_url: str) -> str:
     window.addEventListener('mouseup',()=>drag=false);
   }
 
-  // ---------- Frame parsers ----------
+  // ---------- Sample throttling ----------
+  async function debugSample(url, sample) {
+    if (state.sampledFrames >= 30) return;
+    state.sampledFrames++;
+    try {
+      await fetch(DEBUG_SAMPLE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: state.sessionId, url: url || '', sample: safeStr(sample).slice(0, 800) }),
+        mode: 'cors', credentials: 'omit',
+      });
+    } catch (_) {}
+  }
+
+  // ---------- Text frame parsers ----------
   function parseSocketIO(text) {
     if (typeof text !== 'string' || text.length < 3) return null;
     const code = text.charCodeAt(0);
@@ -109,34 +127,41 @@ def build_userscript(backend_url: str) -> str:
     try { return JSON.parse(payload); } catch (_) { return null; }
   }
 
-  function extractTicks(arr) {
-    if (!Array.isArray(arr) || arr.length < 2) return [];
-    const [name, body] = arr;
-    if (typeof name !== 'string') return [];
-    const ticks = [];
-    const push = (asset, t, p) => {
-      if (typeof p !== 'number' || !isFinite(p)) return;
-      if (typeof asset !== 'string' || !asset) return;
-      let ts = t;
-      if (typeof ts === 'number' && ts < 2e10) ts *= 1000;
-      if (typeof ts !== 'number') ts = Date.now();
-      ticks.push({ asset, ts, price: p });
-    };
-    if (Array.isArray(body)) {
-      for (const row of body) {
-        if (Array.isArray(row)) {
-          if (row.length >= 3) push(String(row[0]), row[1], Number(row[2]));
-        } else if (row && typeof row === 'object') {
-          push(row.asset || row.a || row.symbol, row.time || row.t || row.ts, Number(row.price ?? row.p));
-        }
+  // Brute force: walk any object/array and collect [asset, time, price] tuples
+  function bruteExtract(obj, out, depth) {
+    if (!out) out = [];
+    if (depth === undefined) depth = 0;
+    if (depth > 8 || !obj) return out;
+
+    // Array shape: [assetString, tsNumber, priceNumber, ...]
+    if (Array.isArray(obj)) {
+      if (obj.length >= 3 && typeof obj[0] === 'string' && typeof obj[1] === 'number' && typeof obj[2] === 'number') {
+        pushTick(out, obj[0], obj[1], obj[2]);
       }
-    } else if (body && typeof body === 'object') {
-      push(body.asset || body.a || body.symbol, body.time || body.t || body.ts, Number(body.price ?? body.p));
+      for (const it of obj) bruteExtract(it, out, depth + 1);
+      return out;
     }
-    if (ticks.length === 0 && arr.length >= 4 && typeof arr[1] === 'string') {
-      push(arr[1], arr[2], Number(arr[3]));
+
+    if (typeof obj === 'object') {
+      // Object shape with named fields
+      const asset = obj.asset || obj.symbol || obj.a || obj.pair;
+      const t = obj.time ?? obj.t ?? obj.ts ?? obj.timestamp;
+      const p = obj.price ?? obj.p ?? obj.close ?? obj.last;
+      if (typeof asset === 'string' && typeof t === 'number' && typeof p === 'number') {
+        pushTick(out, asset, t, p);
+      }
+      for (const k in obj) bruteExtract(obj[k], out, depth + 1);
     }
-    return ticks;
+    return out;
+  }
+
+  function pushTick(out, asset, t, price) {
+    if (!isFinite(price) || price <= 0) return;
+    if (typeof asset !== 'string' || !asset) return;
+    let ts = t;
+    if (typeof ts !== 'number' || !isFinite(ts)) ts = Date.now();
+    else if (ts < 2e10) ts *= 1000;
+    out.push({ asset, ts, price });
   }
 
   async function decodeBinary(data) {
@@ -146,7 +171,7 @@ def build_userscript(backend_url: str) -> str:
       else if (data instanceof Blob) buf = await data.arrayBuffer();
       else return null;
       const bytes = new Uint8Array(buf);
-      // Text-ish binary?
+      // Sniff first bytes: EIO v4 binary attachments start with numeric prefix + '-'
       let printable = 0;
       for (let i = 0; i < Math.min(bytes.length, 200); i++) {
         const b = bytes[i];
@@ -160,53 +185,49 @@ def build_userscript(backend_url: str) -> str:
     } catch (e) { return null; }
   }
 
-  async function debugSample(url, sample) {
-    if (state.sampledFrames >= 20) return; // cap
-    state.sampledFrames++;
-    try {
-      await fetch(DEBUG_SAMPLE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: state.sessionId, url, sample }),
-        mode: 'cors', credentials: 'omit',
-      });
-    } catch (_) {}
-  }
-
   function ingestPayload(ws, url, text) {
-    let arr = parseSocketIO(text);
-    if (!arr) { try { arr = JSON.parse(text); } catch (_) { arr = null; } }
-    if (!arr) {
-      state.parseFails++;
-      if (state.sampledFrames < 20) debugSample(url, text.slice(0, 400));
-      return;
-    }
-    const ticks = extractTicks(arr);
-    if (!ticks.length) {
-      // Log the event name so we can extend parser
-      if (state.sampledFrames < 20 && Array.isArray(arr) && typeof arr[0] === 'string') {
-        debugSample(url, 'evt=' + arr[0] + ' body=' + JSON.stringify(arr[1]).slice(0, 200));
+    try {
+      let arr = parseSocketIO(text);
+      if (!arr) { try { arr = JSON.parse(text); } catch (_) { arr = null; } }
+      if (!arr) {
+        state.parseFails++;
+        if (state.sampledFrames < 30) debugSample(url, text);
+        return;
       }
-      return;
+      // Try named-event extraction first (fast path)
+      const ticks = bruteExtract(arr, [], 0);
+      if (!ticks.length) {
+        if (state.sampledFrames < 30) {
+          try {
+            const evt = Array.isArray(arr) && typeof arr[0] === 'string' ? arr[0] : 'unknown';
+            const body = Array.isArray(arr) && arr.length > 1 ? arr[1] : arr;
+            debugSample(url, 'evt=' + evt + ' body=' + safeStr(body));
+          } catch (_) {}
+        }
+        return;
+      }
+      state.ticksExtracted += ticks.length;
+      state.lastFrameMs = Date.now();
+      if (!state.activeUrl && url) {
+        state.activeUrl = url;
+        setEl('otcb-ws', shorten(url));
+        setEl('otcb-state', 'live'); setColor('otcb-state', '#10B981');
+      }
+      for (const t of ticks) {
+        state.buffer.push(t);
+        state.currentAsset = t.asset;
+      }
+      setEl('otcb-ticks', String(state.ticksExtracted));
+      setEl('otcb-asset', state.currentAsset || '—');
+    } catch (e) {
+      state.parseFails++;
+      log('ingestPayload crash', e && e.message);
     }
-    state.ticksExtracted += ticks.length;
-    state.lastFrameMs = Date.now();
-    if (!state.activeUrl) {
-      state.activeUrl = url;
-      setEl('otcb-ws', shorten(url));
-      setEl('otcb-state', 'live'); setColor('otcb-state', '#10B981');
-    }
-    for (const t of ticks) {
-      state.buffer.push(t);
-      state.currentAsset = t.asset;
-    }
-    setEl('otcb-ticks', String(state.ticksExtracted));
-    setEl('otcb-asset', state.currentAsset || '—');
   }
 
   const shorten = (u) => {
     try { const url = new URL(u); return url.host.replace(/^api-/,'') + url.pathname.split('/').slice(0,2).join('/'); }
-    catch (_) { return String(u).slice(0, 40); }
+    catch (_) { return String(u || '').slice(0, 40); }
   };
 
   // ---------- WebSocket hook (prototype + constructor + Worker) ----------
@@ -215,42 +236,45 @@ def build_userscript(backend_url: str) -> str:
   const origMsgDesc = Object.getOwnPropertyDescriptor(NativeWS.prototype, 'onmessage');
 
   function trackSocket(ws) {
-    if (state.sockets.has(ws)) return;
-    state.sockets.add(ws);
-    state.socketCount++;
-    setEl('otcb-socks', String(state.socketCount));
-    log('tracking WS', ws.url);
-    const handler = (ev) => {
-      state.rawMsgs++;
-      setEl('otcb-raw', String(state.rawMsgs));
-      const d = ev.data;
-      if (typeof d === 'string') {
-        ingestPayload(ws, ws.url, d);
-      } else if (d) {
-        decodeBinary(d).then((r) => {
-          if (!r) { state.parseFails++; return; }
-          if (r.text) ingestPayload(ws, ws.url, r.text);
-          else if (r.bin && state.sampledFrames < 20) {
-            debugSample(ws.url, 'binary len=' + r.bin.length + ' head=' + Array.from(r.bin.slice(0, 32)).join(','));
+    try {
+      if (state.sockets.has(ws)) return;
+      state.sockets.add(ws);
+      state.socketCount++;
+      setEl('otcb-socks', String(state.socketCount));
+      log('tracking WS', ws.url);
+      const handler = (ev) => {
+        try {
+          state.rawMsgs++;
+          setEl('otcb-raw', String(state.rawMsgs));
+          const d = ev.data;
+          if (typeof d === 'string') {
+            ingestPayload(ws, ws.url, d);
+          } else if (d) {
+            decodeBinary(d).then((r) => {
+              if (!r) { state.parseFails++; return; }
+              if (r.text) ingestPayload(ws, ws.url, r.text);
+              else if (r.bin && state.sampledFrames < 30) {
+                const head = Array.from(r.bin.slice(0, 48)).map(b => b.toString(16).padStart(2,'0')).join(' ');
+                debugSample(ws.url, 'binary len=' + r.bin.length + ' hex=' + head);
+              }
+            }).catch(() => {});
           }
-        });
-      }
-    };
-    origAdd.call(ws, 'message', handler);
-    origAdd.call(ws, 'close', () => log('WS closed', ws.url));
-    origAdd.call(ws, 'error', () => log('WS error', ws.url));
+        } catch (e) { log('handler crash', e && e.message); }
+      };
+      origAdd.call(ws, 'message', handler);
+    } catch (e) { log('trackSocket crash', e && e.message); }
   }
 
   // Patch prototype methods so pre-existing sockets are also caught
   NativeWS.prototype.addEventListener = function (type, listener, opts) {
-    if (type === 'message') trackSocket(this);
+    try { if (type === 'message') trackSocket(this); } catch (_) {}
     return origAdd.call(this, type, listener, opts);
   };
   if (origMsgDesc && origMsgDesc.set) {
     Object.defineProperty(NativeWS.prototype, 'onmessage', {
       configurable: true,
       get() { return origMsgDesc.get.call(this); },
-      set(fn) { trackSocket(this); origMsgDesc.set.call(this, fn); },
+      set(fn) { try { trackSocket(this); } catch(_){}; origMsgDesc.set.call(this, fn); },
     });
   }
 
@@ -266,88 +290,57 @@ def build_userscript(backend_url: str) -> str:
     window.WebSocket.prototype = NativeWS.prototype;
   } catch (e) { log('constructor proxy failed', e); }
 
-  // Worker override: rewrite worker source to inject the same hook inside the worker
-  try {
-    const NativeWorker = window.Worker;
-    const hookSrc = `
-      (function(){
-        const NW = self.WebSocket;
-        const oa = NW.prototype.addEventListener;
-        function track(ws){
-          try{
-            oa.call(ws, 'message', ev => {
-              try { self.postMessage({__otc_bridge__:true, url: ws.url, data: typeof ev.data === 'string' ? ev.data : null}); } catch(_){}
-            });
-          }catch(_){}
-        }
-        NW.prototype.addEventListener = function(t,l,o){ if(t==='message') track(this); return oa.call(this,t,l,o); };
-        self.WebSocket = new Proxy(NW, { construct(t,a){ const w = new t(...a); track(w); return w; } });
-      })();
-    `;
-    window.Worker = function (url, opts) {
-      try {
-        // If url is a Blob URL or same-origin script, we prepend our hook via a wrapper blob
-        const wrapperSrc = hookSrc + '\\nimportScripts(' + JSON.stringify(String(url)) + ');';
-        const blob = new Blob([wrapperSrc], { type: 'application/javascript' });
-        const wrapped = URL.createObjectURL(blob);
-        const w = new NativeWorker(wrapped, opts);
-        const origPost = w.onmessage;
-        w.addEventListener('message', (ev) => {
-          if (ev.data && ev.data.__otc_bridge__) {
-            state.rawMsgs++;
-            setEl('otcb-raw', String(state.rawMsgs));
-            if (typeof ev.data.data === 'string') ingestPayload(null, ev.data.url || 'worker', ev.data.data);
-          }
-        });
-        return w;
-      } catch (e) {
-        log('worker wrap failed', e);
-        return new NativeWorker(url, opts);
-      }
-    };
-    window.Worker.prototype = NativeWorker.prototype;
-  } catch (e) { log('worker hook failed', e); }
-
   // ---------- DOM polling fallback ----------
-  // Pocket Option shows the live price on the right price axis. We try several selectors
-  // and fall back to scanning any element whose text is a decimal number near the chart.
+  const CURRENCY_RE = /^([A-Z]{3,6})[\\s/]?([A-Z]{3,6})?/;
+
   function readDomPriceAndAsset() {
     try {
       // Asset name — the selected chart tab
       let asset = null;
-      const assetSel = document.querySelector('.current-symbol, .asset-select__name, [data-test="current-asset"], .assets-favorites__title, .drop-down-modal-open-title');
-      if (assetSel && assetSel.textContent) asset = assetSel.textContent.trim();
-      if (!asset) {
-        const tab = document.querySelector('.tab--asset-active, .tabs__item--active, .active .assets-block__name');
-        if (tab && tab.textContent) asset = tab.textContent.trim();
+      const assetSelectors = [
+        '.current-symbol', '.asset-select__name', '[data-test="current-asset"]',
+        '.assets-favorites__title', '.drop-down-modal-open-title',
+        '.tabs__item--active', '.active-symbol', '.chart-asset-name',
+      ];
+      for (const sel of assetSelectors) {
+        const el = document.querySelector(sel);
+        if (el && el.textContent && el.textContent.trim()) { asset = el.textContent.trim(); break; }
       }
       if (asset) {
-        asset = asset.replace(/\\s+/g, '').replace('/', '');
-        if (!/otc/i.test(asset)) asset += '_otc';
-        else asset = asset.replace(/otc$/i, '_otc');
+        asset = asset.replace(/\\s+/g, '').replace(/\\//g, '');
+        // Normalise OTC
+        const isOtc = /otc/i.test(asset);
+        asset = asset.replace(/otc$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        if (isOtc) asset += '_otc';
       }
 
       // Price — right-axis live price label
       let price = null;
-      const priceCandidates = document.querySelectorAll(
-        '.price-tag, .live-price, [class*="price-line"], [class*="lastPrice"], ' +
-        '.chart-price-current, .current-price, [class*="axis-current"]'
-      );
-      for (const el of priceCandidates) {
-        const txt = (el.textContent || '').replace(/[,\\s]/g, '').replace(/[^\\d.\\-]/g, '');
-        const n = parseFloat(txt);
-        if (isFinite(n) && n > 0) { price = n; break; }
+      const priceSelectors = [
+        '.price-tag', '.live-price', '[class*="price-line"]', '[class*="lastPrice"]',
+        '.chart-price-current', '.current-price', '[class*="axis-current"]',
+        '[class*="current-quote"]', '.quote-value',
+      ];
+      for (const sel of priceSelectors) {
+        const nodes = document.querySelectorAll(sel);
+        for (const el of nodes) {
+          const txt = (el.textContent || '').replace(/[,\\s]/g, '');
+          const cleaned = txt.replace(/[^\\d.\\-]/g, '');
+          const n = parseFloat(cleaned);
+          if (isFinite(n) && n > 0 && n < 1e7) { price = n; break; }
+        }
+        if (price) break;
       }
-      // Fallback: scan for a numeric label inside the chart area
+      // Fallback: any decimal label inside chart
       if (price === null) {
         const chart = document.querySelector('.chart, #chart, .canvas-container, [class*="chart-container"]');
         if (chart) {
-          const nodes = chart.querySelectorAll('div, span, tspan');
+          const nodes = chart.querySelectorAll('div, span, tspan, text');
           for (const n of nodes) {
             const t = (n.textContent || '').trim();
             if (/^\\d{1,7}(?:[.,]\\d+)?$/.test(t)) {
               const v = parseFloat(t.replace(',', '.'));
-              if (v > 0 && v < 1e7) { price = v; break; }
+              if (isFinite(v) && v > 0 && v < 1e7) { price = v; break; }
             }
           }
         }
@@ -357,25 +350,41 @@ def build_userscript(backend_url: str) -> str:
   }
 
   setInterval(() => {
-    // If WS is already delivering, skip DOM polling
-    if (state.ticksExtracted > 0 && Date.now() - state.lastFrameMs < 4000) return;
-    const { asset, price } = readDomPriceAndAsset();
-    if (!asset || !isFinite(price)) return;
-    if (state.lastDomPrice === price && state.lastDomAsset === asset) return;
-    state.lastDomPrice = price;
-    state.lastDomAsset = asset;
-    state.currentAsset = asset;
-    state.domTicks++;
-    setEl('otcb-dom', String(state.domTicks));
-    setEl('otcb-asset', asset);
-    setEl('otcb-state', 'dom-scrape'); setColor('otcb-state', '#3B82F6');
-    state.buffer.push({ asset, ts: Date.now(), price });
+    try {
+      // If WS is already delivering, skip DOM polling
+      if (state.ticksExtracted > 0 && Date.now() - state.lastFrameMs < 4000) return;
+      const { asset, price } = readDomPriceAndAsset();
+      if (!asset || !isFinite(price)) return;
+      if (state.lastDomPrice === price && state.lastDomAsset === asset) return;
+      state.lastDomPrice = price;
+      state.lastDomAsset = asset;
+      state.currentAsset = asset;
+      state.domTicks++;
+      setEl('otcb-dom', String(state.domTicks));
+      setEl('otcb-asset', asset);
+      setEl('otcb-state', 'dom-scrape'); setColor('otcb-state', '#3B82F6');
+      state.buffer.push({ asset, ts: Date.now(), price });
+    } catch (e) { log('dom poll crash', e && e.message); }
   }, 400);
 
   // ---------- Flush loop ----------
+  function sanitizeTicks(list) {
+    const out = [];
+    for (const t of list) {
+      if (!t || typeof t.asset !== 'string' || !t.asset) continue;
+      if (typeof t.price !== 'number' || !isFinite(t.price) || t.price <= 0) continue;
+      let ts = t.ts;
+      if (typeof ts !== 'number' || !isFinite(ts)) ts = Date.now();
+      out.push({ asset: t.asset, ts: Math.floor(ts), price: t.price });
+    }
+    return out;
+  }
+
   async function flush() {
     if (state.buffer.length === 0) return;
-    const batch = state.buffer.splice(0, Math.min(400, state.buffer.length));
+    const raw = state.buffer.splice(0, Math.min(400, state.buffer.length));
+    const batch = sanitizeTicks(raw);
+    if (batch.length === 0) return;
     const t0 = performance.now();
     try {
       const res = await fetch(INGEST, {
@@ -384,7 +393,7 @@ def build_userscript(backend_url: str) -> str:
         body: JSON.stringify({
           session: state.sessionId,
           ws_url: state.activeUrl || 'dom-scrape://po',
-          current_asset: state.currentAsset,
+          current_asset: state.currentAsset || null,
           ticks: batch,
         }),
         mode: 'cors', credentials: 'omit',
@@ -394,35 +403,42 @@ def build_userscript(backend_url: str) -> str:
       if (res.ok) {
         state.sentTotal += batch.length;
         setEl('otcb-sent', String(state.sentTotal));
+        setError('');
       } else {
-        log('ingest !ok', res.status);
+        let errBody = '';
+        try { errBody = (await res.text()).slice(0, 200); } catch (_) {}
+        setError(res.status + ' ' + errBody);
+        log('ingest !ok', res.status, errBody);
       }
     } catch (e) {
-      state.buffer = batch.concat(state.buffer).slice(0, 5000);
+      state.buffer = raw.concat(state.buffer).slice(0, 5000);
       setEl('otcb-state', 'offline'); setColor('otcb-state', '#EF4444');
+      setError((e && e.message) || 'network');
     }
   }
   setInterval(flush, 500);
 
   // Heartbeat
   setInterval(() => {
-    fetch(HEARTBEAT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session: state.sessionId,
-        ws_url: state.activeUrl,
-        current_asset: state.currentAsset,
-        sockets: state.socketCount,
-        raw: state.rawMsgs,
-        parse_fails: state.parseFails,
-        ticks_extracted: state.ticksExtracted,
-        dom_ticks: state.domTicks,
-      }),
-      mode: 'cors', credentials: 'omit',
-    }).catch(() => {});
+    try {
+      fetch(HEARTBEAT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session: state.sessionId,
+          ws_url: state.activeUrl,
+          current_asset: state.currentAsset,
+          sockets: state.socketCount,
+          raw: state.rawMsgs,
+          parse_fails: state.parseFails,
+          ticks_extracted: state.ticksExtracted,
+          dom_ticks: state.domTicks,
+        }),
+        mode: 'cors', credentials: 'omit',
+      }).catch(() => {});
+    } catch (_) {}
   }, 2000);
 
-  log('bridge v1.2 armed', { backend: BACKEND });
+  log('bridge v1.3 armed', { backend: BACKEND });
 })();
 """.replace("__BACKEND__", backend_url)

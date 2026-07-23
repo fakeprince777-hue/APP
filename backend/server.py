@@ -179,7 +179,7 @@ class FramesIn(BaseModel):
     session: Optional[str] = None
     ws_url: Optional[str] = None
     current_asset: Optional[str] = None
-    ticks: List[Tick] = Field(default_factory=list)
+    ticks: List[dict] = Field(default_factory=list)
 
 
 class HeartbeatIn(BaseModel):
@@ -230,10 +230,29 @@ async def bridge_frames(payload: FramesIn):
     if payload.current_asset:
         bridge.current_asset = payload.current_asset
     t0 = time.perf_counter()
+    accepted = 0
+    rejected = 0
     for t in payload.ticks:
-        if not t.asset or t.price is None:
-            continue
-        await _handle_tick(t.asset, int(t.ts), float(t.price))
+        try:
+            asset = t.get("asset") if isinstance(t, dict) else None
+            price = t.get("price") if isinstance(t, dict) else None
+            ts_raw = t.get("ts") if isinstance(t, dict) else None
+            if not isinstance(asset, str) or not asset:
+                rejected += 1; continue
+            if not isinstance(price, (int, float)) or price is None:
+                rejected += 1; continue
+            price_f = float(price)
+            if price_f != price_f or price_f <= 0 or price_f == float("inf"):  # NaN/inf/<=0
+                rejected += 1; continue
+            if isinstance(ts_raw, (int, float)):
+                ts_ms = int(ts_raw)
+            else:
+                ts_ms = int(time.time() * 1000)
+            await _handle_tick(asset, ts_ms, price_f)
+            accepted += 1
+        except Exception as e:
+            rejected += 1
+            log.warning("bad tick skipped: %s (%s)", e, t)
     bridge.last_flush_latency_ms = int((time.perf_counter() - t0) * 1000)
     try:
         await db.raw_frames.insert_one({
@@ -245,7 +264,7 @@ async def bridge_frames(payload: FramesIn):
         })
     except Exception:
         pass
-    return {"ok": True, "accepted": len(payload.ticks), "latency_ms": bridge.last_flush_latency_ms}
+    return {"ok": True, "accepted": accepted, "rejected": rejected, "latency_ms": bridge.last_flush_latency_ms}
 
 
 @router.post("/bridge/heartbeat")
